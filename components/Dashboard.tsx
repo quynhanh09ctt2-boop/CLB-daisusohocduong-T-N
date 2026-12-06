@@ -292,6 +292,17 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
     setShowProfileModal(true);
   };
 
+  const getFallbackAvatar = (name?: string) =>
+    `https://ui-avatars.com/api/?name=${encodeURIComponent((name || 'Thanh vien').trim())}&background=0284c7&color=fff`;
+
+  const getPostAuthorName = (post: Post) =>
+    post.userId === currentUser.id ? currentUser.name : post.authorName;
+
+  const getPostAuthorAvatar = (post: Post) => {
+    const raw = post.userId === currentUser.id ? currentUser.avatar : post.authorAvatar;
+    return raw || getFallbackAvatar(getPostAuthorName(post));
+  };
+
   const toggleProfileMenu = () => {
     setProfileMessage(null);
     if (!showProfileMenu && profileTriggerRef.current) {
@@ -578,8 +589,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
         subCategoryId: targetSubCategoryId || undefined,
 
         userId: editingPostId ? (old?.userId || currentUser.id) : currentUser.id,
-        authorName: editingPostId ? (old?.authorName || currentUser.name) : currentUser.name,
-        authorAvatar: editingPostId ? (old?.authorAvatar || currentUser.avatar) : currentUser.avatar,
+        authorName: editingPostId
+          ? (old?.userId === currentUser.id ? currentUser.name : (old?.authorName || currentUser.name))
+          : currentUser.name,
+        authorAvatar: editingPostId
+          ? (old?.userId === currentUser.id ? currentUser.avatar : (old?.authorAvatar || currentUser.avatar))
+          : currentUser.avatar,
 
         type: finalType,
         title: newPostTitle,
@@ -1189,9 +1204,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                 >
                 {/* HEADER (KHÔNG CLICK MỞ POST - tránh nhảy khi bấm nút) */}
                 <div className="p-4 flex items-center gap-3 z-30 relative pointer-events-auto">
-                  <img src={post.authorAvatar} className="w-8 h-8 rounded-full object-cover" alt="" />
+                  <img
+                    src={getPostAuthorAvatar(post)}
+                    alt={getPostAuthorName(post)}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackAvatar(getPostAuthorName(post));
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
+                    className="w-9 h-9 rounded-full object-cover shrink-0 border border-sky-200 dark:border-white/15 bg-white shadow-xs"
+                  />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{post.authorName}</p>
+                    <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{getPostAuthorName(post)}</p>
                   </div>
 
                   <div className="flex gap-1">
@@ -1321,19 +1345,44 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
         )}
       </main>
 
-      {/* UPLOAD MODAL */}
-      {showUploadModal && (
-        <div className="fixed inset-0 z-[100] bg-black/50 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            className="bg-white dark:bg-slate-800 border border-gray-200 dark:border-white/10 w-full max-w-lg rounded-2xl shadow-2xl p-6 animate-fade-in max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white">{editingPostId ? 'Chỉnh sửa bài viết' : 'Đăng bài mới'}</h3>
-              <button onClick={resetUploadForm} className="hover:bg-gray-100 dark:hover:bg-white/10 p-2 rounded-full text-gray-500 dark:text-white">
-                <X size={20} />
-              </button>
-            </div>
+      {/* UPLOAD MODAL */}
+      {showUploadModal && createPortal(
+        <div className="fixed inset-0 z-[9995] bg-black/50 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            className="bg-white dark:bg-slate-800 border border-gray-200 dark:border-white/10 w-full max-w-lg rounded-2xl shadow-2xl p-6 animate-fade-in max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-xl font-bold text-gray-900 dark:text-white">{editingPostId ? 'Chỉnh sửa bài viết' : 'Đăng bài mới'}</h3>
+              <button onClick={resetUploadForm} className="hover:bg-gray-100 dark:hover:bg-white/10 p-2 rounded-full text-gray-500 dark:text-white">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 mb-5 p-3 rounded-xl bg-sky-50/80 dark:bg-white/5 border border-sky-100 dark:border-white/10">
+              <img
+                src={currentUser.avatar || getFallbackAvatar(currentUser.name)}
+                alt={currentUser.name}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const fallback = getFallbackAvatar(currentUser.name);
+                  if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                }}
+                className="w-11 h-11 rounded-full object-cover shrink-0 border-2 border-sky-200 dark:border-white/20 bg-white shadow-xs"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{currentUser.name}</p>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="font-medium">{getRoleLabel(currentUser.role)}</span>
+                  {currentUser.className && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>Lớp {currentUser.className}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
 
             <form onSubmit={handleSavePost} className="space-y-4">
               <div className="flex gap-2">
@@ -1514,8 +1563,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
               </button>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      )}
 
       {/* MANAGE CLUBS MODAL (GIỮ NGUYÊN, chỉ chặn click nền) */}
       {showManageClubs && (
@@ -1712,12 +1762,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
 
             <div className="w-full md:w-1/3 bg-white dark:bg-slate-800 flex flex-col border-l border-gray-200 dark:border-white/5">
               <div className="p-6 border-b border-gray-200 dark:border-white/5">
-                <div className="flex items-center gap-3 mb-4">
-                  <img src={viewPost.authorAvatar} className="w-10 h-10 rounded-full" alt="" />
-                  <div>
-                    <p className="font-bold text-gray-900 dark:text-white">{viewPost.authorName}</p>
+                <div className="flex items-center gap-3 mb-4">
+                  <img
+                    src={getPostAuthorAvatar(viewPost)}
+                    alt={getPostAuthorName(viewPost)}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackAvatar(getPostAuthorName(viewPost));
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
+                    className="w-10 h-10 rounded-full object-cover shrink-0 border border-sky-200 dark:border-white/15 bg-white"
+                  />
+                  <div>
+                    <p className="font-bold text-gray-900 dark:text-white">{getPostAuthorName(viewPost)}</p>
                   </div>
-                </div>
+                </div>
 
                 <h2 className="text-xl font-bold mb-2 text-gray-900 dark:text-white">{viewPost.title}</h2>
                 <div className="max-h-32 overflow-y-auto">

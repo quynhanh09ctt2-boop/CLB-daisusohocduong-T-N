@@ -89,13 +89,14 @@ const normalizePost = (p: any): Post => {
         mediaItems = [{ url: p.mediaUrl, type: p.type === 'VIDEO' ? 'VIDEO' : 'IMAGE' }];
     }
 
-    return {
+    const authorName = p.authorName || 'Người dùng ẩn danh';
+    const rawPost: Post = {
         id: p.id ? String(p.id) : `unknown_${Date.now()}`,
         clubId: p.clubId ? String(p.clubId) : '1',
         subCategoryId: p.subCategoryId ? String(p.subCategoryId) : undefined,
         userId: p.userId ? String(p.userId) : 'unknown',
-        authorName: p.authorName || 'Người dùng ẩn danh',
-        authorAvatar: p.authorAvatar || `https://ui-avatars.com/api/?name=User&background=random`,
+        authorName,
+        authorAvatar: p.authorAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=0284c7&color=fff`,
         
         // CẬP NHẬT: Thêm 'EMBED' vào danh sách cho phép
         type: (['IMAGE', 'VIDEO', 'DOCUMENT', 'MIXED', 'EMBED'].includes(p.type)) ? p.type : 'IMAGE',
@@ -109,6 +110,30 @@ const normalizePost = (p: any): Post => {
         commentCount: typeof p.commentCount === 'number' ? p.commentCount : 0,
         createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now()
     };
+    return applySavedAuthorProfile(rawPost);
+};
+
+const applySavedAuthorProfile = (post: Post): Post => {
+    const savedUser = getLocalData<User | null>(STORAGE_KEYS.USER, null);
+    if (savedUser && post.userId && post.userId === savedUser.id) {
+        return {
+            ...post,
+            authorName: savedUser.name || post.authorName,
+            authorAvatar: savedUser.avatar || post.authorAvatar,
+        };
+    }
+    const profileMap = getLocalData<StoredProfileMap>(STORAGE_KEYS.USER_PROFILES, {});
+    for (const [email, profile] of Object.entries(profileMap)) {
+        const derivedId = email.toLowerCase().trim().replace(/[^a-zA-Z0-9]/g, '');
+        if (derivedId && derivedId === post.userId) {
+            return {
+                ...post,
+                authorName: profile.name || post.authorName,
+                authorAvatar: profile.avatar || post.authorAvatar,
+            };
+        }
+    }
+    return post;
 };
 
 const normalizeClub = (c: any): Club => {
@@ -340,7 +365,7 @@ export const getPosts = (): Post[] => getLocalData<Post[]>(STORAGE_KEYS.POSTS, I
 export const subscribeToPosts = (callback: (posts: Post[]) => void) => {
     const wrappedCallback = (allPosts: Post[]) => callback(allPosts);
     postSubscribers.push(wrappedCallback);
-    const localPosts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+    const localPosts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS).map(applySavedAuthorProfile);
     wrappedCallback(localPosts.sort((a, b) => b.createdAt - a.createdAt));
     if (getScriptUrl()) {
         callScriptApi('GET_POSTS').then(result => {
