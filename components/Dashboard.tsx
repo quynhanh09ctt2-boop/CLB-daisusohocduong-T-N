@@ -953,47 +953,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
           ))}
         </div>
 
-        <div className="p-3 border-t border-gray-100 dark:border-white/5 space-y-2 shrink-0">
-          {isSidebarOpen && (
-            <div className="rounded-xl bg-sky-50/90 dark:bg-white/5 border border-sky-100 dark:border-white/10 p-2.5">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src={currentUser.avatar || getFallbackAvatar(currentUser.name)}
-                  alt={currentUser.name}
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    const fallback = getFallbackAvatar(currentUser.name);
-                    if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
-                  }}
-                  className="w-10 h-10 rounded-full object-cover shrink-0 border-2 border-sky-200 dark:border-white/20 bg-white"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{currentUser.name}</p>
-                  <p className="text-[11px] text-sky-700 dark:text-sky-300 font-medium truncate">
-                    {getRoleLabel(currentUser.role)}
-                    {currentUser.className ? ` · Lớp ${currentUser.className}` : ''}
-                  </p>
-                </div>
-              </div>
-              {currentUser.role !== 'GUEST' ? (
-                <button
-                  type="button"
-                  onClick={() => { openProfileModal(); if (window.innerWidth < 768) setSidebarOpen(false); }}
-                  className="mt-2 w-full py-1.5 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <Edit2 size={12} /> Hồ sơ &amp; ảnh cá nhân
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="mt-2 w-full py-1.5 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <UserCircle size={13} /> Đăng nhập tài khoản
-                </button>
-              )}
-            </div>
-          )}
+        <div className="p-4 border-t border-gray-100 dark:border-white/5 space-y-2 shrink-0">
 
           {currentUser.role === 'ADMIN' && (
             <button
