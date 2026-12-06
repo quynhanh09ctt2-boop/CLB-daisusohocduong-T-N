@@ -5,6 +5,7 @@ const STORAGE_KEYS = {
     USER: 'tvd_user',
     USER_PROFILES: 'tvd_user_profiles',
     POSTS: 'tvd_posts',
+    COMMENTS: 'tvd_comments',
     CLUBS: 'tvd_clubs',
     SUB_CATEGORIES: 'tvd_sub_categories',
     SCRIPT_URL: 'tvd_script_url'
@@ -359,31 +360,222 @@ export const changeUserAvatar = async (file: File): Promise<string> => {
 export const subscribeToAuth = (callback: (user: User | null) => void) => { const user = getLocalData<User | null>(STORAGE_KEYS.USER, null); callback(user); return () => {}; };
 
 // --- DATA MANAGERS ---
+type CommentsMap = Record<string, Comment[]>;
+
+const normalizeComment = (c: any): Comment => ({
+    id: c?.id ? String(c.id) : `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    postId: c?.postId ? String(c.postId) : '',
+    userId: c?.userId ? String(c.userId) : '',
+    userName: c?.userName || 'Thành viên',
+    userAvatar: c?.userAvatar || '',
+    content: c?.content ? String(c.content) : '',
+    createdAt: typeof c?.createdAt === 'number' ? c.createdAt : (Number(c?.createdAt) || Date.now()),
+});
+
+const getLocalCommentsForPost = (postId: string): Comment[] => {
+    const map = getLocalData<CommentsMap>(STORAGE_KEYS.COMMENTS, {});
+    const list = Array.isArray(map[postId]) ? map[postId].map(normalizeComment) : [];
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+};
+
+const saveLocalCommentsForPost = (postId: string, comments: Comment[]) => {
+    const map = getLocalData<CommentsMap>(STORAGE_KEYS.COMMENTS, {});
+    map[postId] = comments;
+    setLocalData(STORAGE_KEYS.COMMENTS, map);
+};
+
+export interface SyncResult {
+    synced: boolean;
+    error?: string;
+    commentCount?: number;
+}
+
 let postSubscribers: ((posts: Post[]) => void)[] = [];
-const notifyPostSubscribers = () => { const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS); postSubscribers.forEach(cb => cb(posts.sort((a, b) => b.createdAt - a.createdAt))); };
+const notifyPostSubscribers = () => {
+    const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS).map(applySavedAuthorProfile);
+    postSubscribers.forEach(cb => cb([...posts].sort((a, b) => b.createdAt - a.createdAt)));
+};
+
+let lastPostsFetchAt = 0;
+export const refreshPosts = async (force = false): Promise<void> => {
+    if (!getScriptUrl()) return;
+    const now = Date.now();
+    if (!force && now - lastPostsFetchAt < 5000) return;
+    lastPostsFetchAt = now;
+    try {
+        const result = await callScriptApi('GET_POSTS');
+        if (result && Array.isArray(result.posts)) {
+            const normalizedPosts = result.posts.map((p: any) => normalizePost(p));
+            setLocalData(STORAGE_KEYS.POSTS, normalizedPosts);
+            notifyPostSubscribers();
+        }
+    } catch (err: any) {
+        console.warn("Sync posts failed:", err?.message || err);
+    }
+};
+
 export const getPosts = (): Post[] => getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
 export const subscribeToPosts = (callback: (posts: Post[]) => void) => {
     const wrappedCallback = (allPosts: Post[]) => callback(allPosts);
     postSubscribers.push(wrappedCallback);
     const localPosts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS).map(applySavedAuthorProfile);
-    wrappedCallback(localPosts.sort((a, b) => b.createdAt - a.createdAt));
-    if (getScriptUrl()) {
-        callScriptApi('GET_POSTS').then(result => {
-            if (result && Array.isArray(result.posts)) {
-                const normalizedPosts = result.posts.map((p: any) => normalizePost(p));
-                setLocalData(STORAGE_KEYS.POSTS, normalizedPosts);
-                notifyPostSubscribers();
-            }
-        }).catch(err => console.warn("Sync posts failed:", err.message));
+    wrappedCallback([...localPosts].sort((a, b) => b.createdAt - a.createdAt));
+
+    refreshPosts(true);
+
+    const handleVisibilityOrFocus = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        refreshPosts(false);
+    };
+    if (typeof window !== 'undefined') {
+        window.addEventListener('focus', handleVisibilityOrFocus);
+        document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     }
-    return () => { postSubscribers = postSubscribers.filter(cb => cb !== wrappedCallback); };
+
+    return () => {
+        postSubscribers = postSubscribers.filter(cb => cb !== wrappedCallback);
+        if (typeof window !== 'undefined') {
+            window.removeEventListener('focus', handleVisibilityOrFocus);
+            document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+        }
+    };
 };
 
-export const addPost = async (post: Post) => { const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS); posts.unshift(post); setLocalData(STORAGE_KEYS.POSTS, posts); notifyPostSubscribers(); try { await callScriptApi('ADD_POST', { post }); } catch (e: any) { alert(`Lỗi lưu server: ${e.message}`); } };
-export const updatePost = async (updatedPost: Post) => { const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS); const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) { posts[index] = updatedPost; setLocalData(STORAGE_KEYS.POSTS, posts); notifyPostSubscribers(); try { await callScriptApi('UPDATE_POST', { post: updatedPost }); } catch (e: any) { } } };
-export const deletePost = async (postId: string) => { const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS); const newPosts = posts.filter(p => p.id !== postId); setLocalData(STORAGE_KEYS.POSTS, newPosts); notifyPostSubscribers(); try { await callScriptApi('DELETE_POST', { postId }); } catch (e: any) { alert(`Lỗi xóa server: ${e.message}`); } };
-export const addComment = async (comment: Comment) => { try { await callScriptApi('ADD_COMMENT', { comment }); } catch (e: any) { throw new Error(e.message); } };
-export const getComments = async (postId: string): Promise<Comment[]> => { try { const result = await callScriptApi('GET_COMMENTS', { postId }); return result.comments || []; } catch (e) { return []; } };
+export const addPost = async (post: Post) => {
+    const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+    posts.unshift(post);
+    setLocalData(STORAGE_KEYS.POSTS, posts);
+    notifyPostSubscribers();
+    try {
+        await callScriptApi('ADD_POST', { post });
+    } catch (e: any) {
+        throw new Error(`Lỗi lưu server: ${e.message}`);
+    }
+};
+
+export const updatePost = async (updatedPost: Post): Promise<SyncResult> => {
+    const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+    const index = posts.findIndex(p => p.id === updatedPost.id);
+    if (index !== -1) {
+        posts[index] = updatedPost;
+    } else {
+        posts.unshift(updatedPost);
+    }
+    setLocalData(STORAGE_KEYS.POSTS, posts);
+    notifyPostSubscribers();
+    try {
+        await callScriptApi('UPDATE_POST', { post: updatedPost });
+        return { synced: true };
+    } catch (e: any) {
+        console.warn("UPDATE_POST sync failed:", e?.message || e);
+        return { synced: false, error: e?.message || 'Không thể đồng bộ lên server' };
+    }
+};
+
+export const togglePostLike = async (post: Post, userId: string): Promise<{ post: Post; synced: boolean; error?: string }> => {
+    const currentLikedBy = Array.isArray(post.likedBy) ? post.likedBy.map(String) : [];
+    const uid = String(userId);
+    const isLiked = currentLikedBy.includes(uid);
+    const newLikedBy = isLiked ? currentLikedBy.filter(id => id !== uid) : [...currentLikedBy, uid];
+    const newLikeCount = isLiked
+        ? Math.max(0, (post.likes || currentLikedBy.length) - 1)
+        : (post.likes || 0) + 1;
+
+    const optimisticPost: Post = { ...post, likes: newLikeCount, likedBy: newLikedBy };
+
+    const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+    const index = posts.findIndex(p => p.id === post.id);
+    if (index !== -1) posts[index] = optimisticPost;
+    else posts.unshift(optimisticPost);
+    setLocalData(STORAGE_KEYS.POSTS, posts);
+    notifyPostSubscribers();
+
+    try {
+        const res = await callScriptApi('TOGGLE_LIKE', { postId: post.id, userId: uid });
+        if (res && res.post) {
+            const serverPost = normalizePost(res.post);
+            const latestPosts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+            const sIdx = latestPosts.findIndex(p => p.id === serverPost.id);
+            if (sIdx !== -1) latestPosts[sIdx] = serverPost;
+            else latestPosts.unshift(serverPost);
+            setLocalData(STORAGE_KEYS.POSTS, latestPosts);
+            notifyPostSubscribers();
+            return { post: serverPost, synced: true };
+        }
+        return { post: optimisticPost, synced: true };
+    } catch (err: any) {
+        const fallback = await updatePost(optimisticPost);
+        return {
+            post: optimisticPost,
+            synced: fallback.synced,
+            error: fallback.synced ? undefined : (err?.message || fallback.error),
+        };
+    }
+};
+
+export const deletePost = async (postId: string) => {
+    const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+    const newPosts = posts.filter(p => p.id !== postId);
+    setLocalData(STORAGE_KEYS.POSTS, newPosts);
+    notifyPostSubscribers();
+    try {
+        await callScriptApi('DELETE_POST', { postId });
+    } catch (e: any) {
+        console.warn("DELETE_POST sync failed:", e?.message || e);
+    }
+};
+
+export const addComment = async (comment: Comment): Promise<SyncResult> => {
+    const normalized = normalizeComment(comment);
+    const existing = getLocalCommentsForPost(normalized.postId);
+    const nextComments = [normalized, ...existing.filter(c => c.id !== normalized.id)];
+    saveLocalCommentsForPost(normalized.postId, nextComments);
+
+    // Cập nhật commentCount ngay trong bộ nhớ local
+    const posts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+    const pIdx = posts.findIndex(p => p.id === normalized.postId);
+    if (pIdx !== -1) {
+        const nextCount = Math.max((posts[pIdx].commentCount || 0) + 1, nextComments.length);
+        posts[pIdx] = { ...posts[pIdx], commentCount: nextCount };
+        setLocalData(STORAGE_KEYS.POSTS, posts);
+        notifyPostSubscribers();
+    }
+
+    try {
+        const result = await callScriptApi('ADD_COMMENT', { comment: normalized });
+        const serverCount = typeof result?.commentCount === 'number' ? result.commentCount : nextComments.length;
+        if (pIdx !== -1) {
+            const latestPosts = getLocalData<Post[]>(STORAGE_KEYS.POSTS, INITIAL_POSTS);
+            const idx = latestPosts.findIndex(p => p.id === normalized.postId);
+            if (idx !== -1) {
+                latestPosts[idx] = { ...latestPosts[idx], commentCount: serverCount };
+                setLocalData(STORAGE_KEYS.POSTS, latestPosts);
+                notifyPostSubscribers();
+            }
+        }
+        return { synced: true, commentCount: serverCount };
+    } catch (e: any) {
+        console.warn("ADD_COMMENT sync failed:", e?.message || e);
+        return { synced: false, error: e?.message || 'Chưa đồng bộ được bình luận lên server', commentCount: nextComments.length };
+    }
+};
+
+export const getComments = async (postId: string): Promise<Comment[]> => {
+    const localComments = getLocalCommentsForPost(postId);
+    try {
+        const result = await callScriptApi('GET_COMMENTS', { postId });
+        if (result && Array.isArray(result.comments)) {
+            const serverComments = result.comments
+                .map(normalizeComment)
+                .sort((a: Comment, b: Comment) => b.createdAt - a.createdAt);
+            saveLocalCommentsForPost(postId, serverComments);
+            return serverComments;
+        }
+        return localComments;
+    } catch (e) {
+        return localComments;
+    }
+};
 
 export const getClubs = (): Club[] => getLocalData<Club[]>(STORAGE_KEYS.CLUBS, INITIAL_CLUBS);
 let clubSubs: ((c: Club[]) => void)[] = []; let subCatSubs: ((s: SubCategory[]) => void)[] = [];

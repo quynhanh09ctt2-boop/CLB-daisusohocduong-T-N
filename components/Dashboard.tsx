@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { User, Club, Post, SubCategory, MediaItem, Comment } from '../types';
 import {
   subscribeToClubs, subscribeToPosts, logoutUser,
-  addPost, deletePost, updatePost, uploadFileToStorage,
+  addPost, deletePost, updatePost, togglePostLike, uploadFileToStorage,
   addClub, updateClub, deleteClub,
   subscribeToSubCategories, addSubCategory, deleteSubCategory,
   addComment, getComments,
@@ -200,6 +200,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
   const [postComments, setPostComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
   const [isSendingComment, setIsSendingComment] = useState(false);
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
 
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [newPostContent, setNewPostContent] = useState('');
@@ -247,13 +248,34 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
 
   const handleLogout = () => { logoutUser(); onLogout(); };
 
-  // -------------------- COMMENTS LOAD --------------------
-  useEffect(() => {
-    if (viewPost) {
-      setPostComments([]);
-      getComments(viewPost.id).then(setPostComments);
-    }
-  }, [viewPost]);
+  // -------------------- COMMENTS LOAD --------------------
+  const activeViewPostId = viewPost?.id || null;
+  useEffect(() => {
+    if (!activeViewPostId) {
+      setPostComments([]);
+      setCommentNotice(null);
+      return;
+    }
+    let cancelled = false;
+    setPostComments([]);
+    setCommentNotice(null);
+    getComments(activeViewPostId).then((comments) => {
+      if (!cancelled) {
+        setPostComments(comments);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeViewPostId]);
+
+  useEffect(() => {
+    if (!activeViewPostId) return;
+    const latest = posts.find(p => p.id === activeViewPostId);
+    if (latest) {
+      setViewPost(latest);
+    }
+  }, [posts, activeViewPostId]);
 
   // -------------------- ROLE HELPERS --------------------
   const getRoleLabel = (role: string) => {
@@ -399,14 +421,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
     const newLikedBy = isLiked ? currentLikedBy.filter(id => id !== currentUser.id) : [...currentLikedBy, currentUser.id];
     const newLikeCount = Math.max(0, (post.likes || 0) + (isLiked ? -1 : 1));
 
-    const updatedPost = { ...post, likes: newLikeCount, likedBy: newLikedBy };
+    const optimisticPost = { ...post, likes: newLikeCount, likedBy: newLikedBy };
 
     // update UI ngay
-    setPosts(prev => prev.map(p => p.id === post.id ? updatedPost : p));
-    if (viewPost?.id === post.id) setViewPost(updatedPost);
+    setPosts(prev => prev.map(p => p.id === post.id ? optimisticPost : p));
+    if (viewPost?.id === post.id) setViewPost(optimisticPost);
 
     try {
-      await updatePost(updatedPost);
+      const res = await togglePostLike(post, currentUser.id);
+      setPosts(prev => prev.map(p => p.id === res.post.id ? res.post : p));
+      if (viewPost?.id === res.post.id) setViewPost(res.post);
     } catch (err) {
       console.error("Lỗi like", err);
     }
@@ -416,30 +440,39 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
   const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation(); // ⭐ ngăn nổi bọt lên backdrop
-    if (!newComment.trim() || !viewPost || currentUser.role === 'GUEST') return;
+    if (!newComment.trim() || !viewPost || currentUser.role === 'GUEST' || isSendingComment) return;
 
     setIsSendingComment(true);
+    setCommentNotice(null);
 
     const commentData: Comment = {
       id: Date.now().toString(),
       postId: viewPost.id,
       userId: currentUser.id,
       userName: currentUser.name,
+      userAvatar: currentUser.avatar,
       content: newComment.trim(),
       createdAt: Date.now()
     };
 
     try {
-      await addComment(commentData);
-      setPostComments(prev => [commentData, ...prev]);
+      setPostComments(prev => [commentData, ...prev.filter(c => c.id !== commentData.id)]);
       setNewComment('');
 
-      const updatedPost = { ...viewPost, commentCount: (viewPost.commentCount || 0) + 1 };
+      const result = await addComment(commentData);
+      const nextCount = typeof result.commentCount === 'number'
+        ? result.commentCount
+        : Math.max((viewPost.commentCount || 0) + 1, postComments.length + 1);
+
+      const updatedPost = { ...viewPost, commentCount: nextCount };
       setViewPost(updatedPost);
       setPosts(prev => prev.map(p => p.id === updatedPost.id ? updatedPost : p));
-      await updatePost(updatedPost);
-    } catch (err) {
-      alert("Lỗi gửi bình luận");
+
+      if (!result.synced) {
+        setCommentNotice('Đã lưu bình luận trên máy này. Cần cập nhật Code.gs và Deploy lại Apps Script để đồng bộ đa thiết bị.');
+      }
+    } catch (err: any) {
+      setCommentNotice(err?.message || 'Không thể gửi bình luận. Vui lòng thử lại.');
     } finally {
       setIsSendingComment(false);
     }
@@ -1926,9 +1959,13 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                   postComments.map(comment => (
                     <div key={comment.id} className="flex gap-3">
                       <img
-                        src={comment.userId === currentUser.id ? currentUser.avatar : `https://ui-avatars.com/api/?name=${encodeURIComponent(comment.userName)}&background=random`}
+                        src={comment.userId === currentUser.id ? currentUser.avatar : (comment.userAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(comment.userName)}&background=random`)}
                         referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-full object-cover"
+                        onError={(e) => {
+                          const fallback = getFallbackAvatar(comment.userName);
+                          if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                        }}
+                        className="w-8 h-8 rounded-full object-cover shrink-0 bg-white"
                         alt={comment.userName}
                       />
                       <div className="flex-1">
@@ -1944,6 +1981,13 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                   ))
                 )}
               </div>
+
+              {commentNotice && (
+                <div className="px-4 py-2 bg-amber-50 dark:bg-amber-500/15 border-t border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                  <AlertCircle size={13} className="shrink-0" />
+                  <span>{commentNotice}</span>
+                </div>
+              )}
 
               {currentUser.role !== 'GUEST' ? (
                 <form onSubmit={handleSendComment} className="p-4 border-t border-gray-200 dark:border-white/10 bg-white dark:bg-slate-800 flex gap-2">

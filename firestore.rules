@@ -1,0 +1,414 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'quynhanh09ctt2@gmail.com' ||
+        request.auth.token.email == 'hieutruong@tdn.edu.vn' ||
+        request.auth.token.email == 'hieutruong@tvd.edu.vn'
+      );
+    }
+
+    function isValidRoleForCaller(role) {
+      return isAdmin()
+        ? (role in ['ADMIN', 'TEACHER', 'MEMBER'])
+        : (
+            (request.auth.token.email is string && request.auth.token.email.matches('.*@(tdn|tvd)\\.edu\\.vn$'))
+              ? (role == 'TEACHER')
+              : (role == 'MEMBER')
+          );
+    }
+
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'avatar', 'role', 'className', 'birthDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'avatar', 'role', 'className', 'birthDate', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.avatar is string && data.avatar.size() <= 350000
+        && data.role in ['ADMIN', 'TEACHER', 'MEMBER']
+        && data.className is string && data.className.size() <= 50
+        && data.birthDate is string && data.birthDate.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'name', 'avatar', 'role', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'avatar', 'role', 'visibility', 'updatedAt'])
+        && data.uid is string && data.uid == uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.avatar is string && data.avatar.size() <= 350000
+        && data.role in ['ADMIN', 'TEACHER', 'MEMBER']
+        && data.visibility == 'public'
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClub(data, clubId) {
+      return data.keys().hasAll(['id', 'name', 'description', 'icon', 'coverImage', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'icon', 'coverImage', 'visibility', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == clubId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 500
+        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 50
+        && data.coverImage is string && data.coverImage.size() <= 350000
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubCategory(data, subId) {
+      return data.keys().hasAll(['id', 'clubId', 'name', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clubId', 'name', 'visibility', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == subId
+        && isValidId(data.clubId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaItems(items) {
+      return items is list
+        && items.size() <= 6
+        && (
+          items.size() == 0 ||
+          (
+            items[0] is map
+            && items[0].keys().hasAll(['url', 'type'])
+            && items[0].keys().hasOnly(['url', 'type'])
+            && items[0].url is string && items[0].url.size() <= 350000
+            && items[0].type in ['IMAGE', 'VIDEO', 'DOCUMENT', 'EMBED']
+          )
+        );
+    }
+
+    function isValidPost(data, postId) {
+      return data.keys().hasAll([
+          'id', 'clubId', 'subCategoryId', 'authorUid', 'userId',
+          'authorName', 'authorAvatar', 'type', 'title', 'content',
+          'mediaUrl', 'mediaItems', 'likesCount', 'commentCount',
+          'lastCommentId', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clubId', 'subCategoryId', 'authorUid', 'userId',
+          'authorName', 'authorAvatar', 'type', 'title', 'content',
+          'mediaUrl', 'mediaItems', 'likesCount', 'commentCount',
+          'lastCommentId', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == postId
+        && isValidId(data.clubId)
+        && data.subCategoryId is string && data.subCategoryId.size() <= 128
+        && isValidId(data.authorUid)
+        && data.userId is string && data.userId == data.authorUid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorAvatar is string && data.authorAvatar.size() <= 350000
+        && data.type in ['IMAGE', 'VIDEO', 'DOCUMENT', 'LINK', 'MIXED', 'EMBED']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 5000
+        && data.mediaUrl is string && data.mediaUrl.size() <= 350000
+        && isValidMediaItems(data.mediaItems)
+        && data.likesCount is int && data.likesCount >= 0
+        && data.commentCount is int && data.commentCount >= 0
+        && data.lastCommentId is string && data.lastCommentId.size() <= 128
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLike(data, postId, uid) {
+      return data.keys().hasAll(['uid', 'postId', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'postId', 'createdAt'])
+        && data.uid is string && data.uid == uid
+        && data.postId is string && data.postId == postId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComment(data, postId, commentId) {
+      return data.keys().hasAll(['id', 'postId', 'authorUid', 'userId', 'userName', 'content', 'visibility', 'createdAt'])
+        && data.keys().hasOnly(['id', 'postId', 'authorUid', 'userId', 'userName', 'content', 'visibility', 'createdAt'])
+        && data.id is string && data.id == commentId
+        && data.postId is string && data.postId == postId
+        && isValidId(data.authorUid)
+        && data.userId is string && data.userId == data.authorUid
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1000
+        && data.visibility == 'public'
+        && data.createdAt is timestamp;
+    }
+
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
+      allow create: if isValidId(uid)
+        && isVerified()
+        && isOwner(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().email == request.auth.token.email
+        && isValidRoleForCaller(incoming().role)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerified()
+        && (isOwner(uid) || isAdmin())
+        && isValidUser(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatar', 'className', 'birthDate', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /likedPosts/{postId} {
+        allow get: if isValidId(uid) && isValidId(postId) && isOwner(uid);
+        allow list: if isSignedIn() && isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid)
+          && isValidId(postId)
+          && isVerified()
+          && isOwner(uid)
+          && isValidLike(incoming(), postId, uid)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(uid));
+        allow update: if false;
+        allow delete: if isValidId(uid)
+          && isValidId(postId)
+          && isVerified()
+          && isOwner(uid)
+          && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(uid));
+      }
+    }
+
+    match /publicProfiles/{uid} {
+      allow get: if isValidId(uid) && resource.data.visibility == 'public';
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isValidId(uid)
+        && isVerified()
+        && isOwner(uid)
+        && isValidPublicProfile(incoming(), uid)
+        && isValidRoleForCaller(incoming().role)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerified()
+        && (isOwner(uid) || isAdmin())
+        && isValidPublicProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().visibility == existing().visibility
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatar', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /clubs/{clubId} {
+      allow get: if isValidId(clubId) && resource.data.visibility == 'public';
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isValidId(clubId)
+        && isValidClub(incoming(), clubId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isVerified() &&
+            clubId in ['1', '2', '3', '4', '5', '6'] &&
+            !exists(/databases/$(database)/documents/clubs/$(clubId)) &&
+            incoming().name in [
+              'Tin tức - Sự kiện',
+              'Nhiệm vụ',
+              'Góc truyền cảm hứng',
+              'Góc đồng đội',
+              'Học liệu dùng chung',
+              'Sản phẩm cá nhân'
+            ]
+          )
+        );
+      allow update: if isValidId(clubId)
+        && isAdmin()
+        && isValidClub(incoming(), clubId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'icon', 'coverImage', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(clubId) && isAdmin();
+    }
+
+    match /subCategories/{subId} {
+      allow get: if isValidId(subId) && resource.data.visibility == 'public';
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isValidId(subId)
+        && isAdmin()
+        && isValidSubCategory(incoming(), subId)
+        && exists(/databases/$(database)/documents/clubs/$(incoming().clubId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(subId)
+        && isAdmin()
+        && isValidSubCategory(incoming(), subId)
+        && incoming().id == existing().id
+        && incoming().clubId == existing().clubId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(subId) && isAdmin();
+    }
+
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && resource.data.visibility == 'public';
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isValidId(postId)
+        && isVerified()
+        && isValidPost(incoming(), postId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().userId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().commentCount == 0
+        && incoming().lastCommentId == ''
+        && exists(/databases/$(database)/documents/clubs/$(incoming().clubId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId)
+        && isVerified()
+        && isValidPost(incoming(), postId)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().visibility == existing().visibility
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author or Admin editing post content or syncing author display fields
+          (
+            (existing().authorUid == request.auth.uid || isAdmin())
+            && incoming().likesCount == existing().likesCount
+            && incoming().commentCount == existing().commentCount
+            && incoming().lastCommentId == existing().lastCommentId
+            && exists(/databases/$(database)/documents/clubs/$(incoming().clubId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'clubId', 'subCategoryId', 'authorName', 'authorAvatar',
+              'type', 'title', 'content', 'mediaUrl', 'mediaItems', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Atomic Like / Unlike synchronized with /posts/{postId}/likes/{uid}
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && (
+              (
+                incoming().likesCount == existing().likesCount + 1
+                && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+              ) ||
+              (
+                incoming().likesCount == existing().likesCount - 1
+                && exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+              )
+            )
+          ) ||
+          // Action 3: Atomic Comment count increment synchronized with /posts/{postId}/comments/{lastCommentId}
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'lastCommentId', 'updatedAt'])
+            && incoming().commentCount == existing().commentCount + 1
+            && isValidId(incoming().lastCommentId)
+            && !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId))
+            && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId))
+          )
+        );
+      allow delete: if isValidId(postId)
+        && isVerified()
+        && (existing().authorUid == request.auth.uid || isAdmin());
+
+      match /likes/{uid} {
+        allow get: if isValidId(postId) && isValidId(uid) && isOwner(uid);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(postId)
+          && isValidId(uid)
+          && isVerified()
+          && isOwner(uid)
+          && isValidLike(incoming(), postId, uid)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount == get(/databases/$(database)/documents/posts/$(postId)).data.likesCount + 1;
+        allow update: if false;
+        allow delete: if isValidId(postId)
+          && isValidId(uid)
+          && isVerified()
+          && isOwner(uid)
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount == get(/databases/$(database)/documents/posts/$(postId)).data.likesCount - 1;
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && resource.data.visibility == 'public';
+        allow list: if resource.data.visibility == 'public';
+        allow create: if isValidId(postId)
+          && isValidId(commentId)
+          && isVerified()
+          && isValidComment(incoming(), postId, commentId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentCount == get(/databases/$(database)/documents/posts/$(postId)).data.commentCount + 1
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentId == commentId;
+        allow update: if false;
+        allow delete: if isValidId(postId)
+          && isValidId(commentId)
+          && isVerified()
+          && (existing().authorUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /{path=**}/likes/{uid} {
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+  }
+}

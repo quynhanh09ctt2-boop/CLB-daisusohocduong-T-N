@@ -9,6 +9,7 @@ var CONFIG = {
   FOLDER_NAME: "TVD_Uploads",
   SHEET_USERS: "Users",
   SHEET_POSTS: "Posts",
+  SHEET_COMMENTS: "Comments",       // Bình luận bài viết
   SHEET_CLUBS: "Clubs",           // Mới
   SHEET_SUBCATS: "SubCategories"  // Mới
 };
@@ -34,6 +35,9 @@ function setupSystem() {
     // 2. TẠO SHEET POSTS
     createSheetIfNotExists(ss, CONFIG.SHEET_POSTS, ["ID", "JSON_DATA", "Created_At", "Title", "Author"], "#6366f1");
 
+    // 2B. TẠO SHEET COMMENTS
+    createSheetIfNotExists(ss, CONFIG.SHEET_COMMENTS, ["ID", "Post_ID", "JSON_DATA", "Created_At", "Author"], "#0284c7");
+
     // 3. TẠO SHEET CLUBS (Mới)
     createSheetIfNotExists(ss, CONFIG.SHEET_CLUBS, ["ID", "JSON_DATA", "Name", "Updated_At"], "#10b981");
 
@@ -53,7 +57,7 @@ function setupSystem() {
     var sheet1 = ss.getSheetByName("Sheet1");
     if (sheet1 && sheet1.getLastRow() === 0) ss.deleteSheet(sheet1);
 
-    var msg = "✅ CÀI ĐẶT THÀNH CÔNG (V2)!\n\nĐã tạo đủ các bảng: Users, Posts, Clubs, SubCategories.\nHãy Deploy lại (New Version) để áp dụng.";
+    var msg = "✅ CÀI ĐẶT THÀNH CÔNG (V2.1)!\n\nĐã tạo đủ các bảng: Users, Posts, Comments, Clubs, SubCategories.\nHãy Deploy lại (New Version) để áp dụng.";
     Logger.log(msg);
     try { ui.alert(msg); } catch(e) {}
 
@@ -164,13 +168,165 @@ function doPost(e) {
 
     // --- 3. POSTS MANAGEMENT ---
     if (action === "ADD_POST") {
-      var sheet = ss.getSheetByName(CONFIG.SHEET_POSTS);
-      sheet.appendRow([data.post.id, JSON.stringify(data.post), new Date(), data.post.title, data.post.authorName]);
-      return success({ message: "Saved" });
+      var sheet = createSheetIfNotExists(ss, CONFIG.SHEET_POSTS, ["ID", "JSON_DATA", "Created_At", "Title", "Author"], "#6366f1");
+      sheet.appendRow([String(data.post.id), JSON.stringify(data.post), new Date(), data.post.title || "", data.post.authorName || ""]);
+      return success({ message: "Saved", post: data.post });
     }
 
     if (action === "GET_POSTS") {
       return success({ posts: getJsonFromSheet(ss, CONFIG.SHEET_POSTS) });
+    }
+
+    if (action === "UPDATE_POST") {
+      var postsSheet = createSheetIfNotExists(ss, CONFIG.SHEET_POSTS, ["ID", "JSON_DATA", "Created_At", "Title", "Author"], "#6366f1");
+      var post = data.post;
+      if (!post || !post.id) return error("Thiếu thông tin bài viết.");
+
+      var targetId = String(post.id);
+      var rows = postsSheet.getDataRange().getValues();
+      var foundRow = -1;
+      for (var i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === targetId) {
+          foundRow = i + 1;
+          break;
+        }
+      }
+
+      if (foundRow !== -1) {
+        postsSheet.getRange(foundRow, 2).setValue(JSON.stringify(post));
+        postsSheet.getRange(foundRow, 4).setValue(post.title || "");
+        postsSheet.getRange(foundRow, 5).setValue(post.authorName || "");
+      } else {
+        postsSheet.appendRow([targetId, JSON.stringify(post), new Date(), post.title || "", post.authorName || ""]);
+      }
+      return success({ message: "Updated", post: post });
+    }
+
+    if (action === "TOGGLE_LIKE") {
+      var postsSheet = createSheetIfNotExists(ss, CONFIG.SHEET_POSTS, ["ID", "JSON_DATA", "Created_At", "Title", "Author"], "#6366f1");
+      var targetPostId = String(data.postId || "");
+      var targetUserId = String(data.userId || "");
+      if (!targetPostId || !targetUserId) return error("Thiếu postId hoặc userId.");
+
+      var rows = postsSheet.getDataRange().getValues();
+      var foundRow = -1;
+      var postObj = null;
+      for (var i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === targetPostId) {
+          foundRow = i + 1;
+          try { postObj = JSON.parse(rows[i][1]); } catch (err) { postObj = null; }
+          break;
+        }
+      }
+
+      if (foundRow === -1 || !postObj) return error("Không tìm thấy bài viết.");
+
+      var likedBy = Array.isArray(postObj.likedBy) ? postObj.likedBy.map(String) : [];
+      var idx = likedBy.indexOf(targetUserId);
+      if (idx === -1) {
+        likedBy.push(targetUserId);
+      } else {
+        likedBy.splice(idx, 1);
+      }
+      postObj.likedBy = likedBy;
+      postObj.likes = likedBy.length;
+
+      postsSheet.getRange(foundRow, 2).setValue(JSON.stringify(postObj));
+      return success({ post: postObj });
+    }
+
+    if (action === "DELETE_POST") {
+      var postsSheet = ss.getSheetByName(CONFIG.SHEET_POSTS);
+      var targetPostId = String(data.postId || "");
+      if (postsSheet && targetPostId) {
+        var rows = postsSheet.getDataRange().getValues();
+        for (var i = rows.length - 1; i >= 1; i--) {
+          if (String(rows[i][0]) === targetPostId) {
+            postsSheet.deleteRow(i + 1);
+          }
+        }
+      }
+      var commentsSheet = ss.getSheetByName(CONFIG.SHEET_COMMENTS);
+      if (commentsSheet && targetPostId) {
+        var cRows = commentsSheet.getDataRange().getValues();
+        for (var j = cRows.length - 1; j >= 1; j--) {
+          if (String(cRows[j][1]) === targetPostId) {
+            commentsSheet.deleteRow(j + 1);
+          }
+        }
+      }
+      return success({ message: "Deleted" });
+    }
+
+    // --- 3B. COMMENTS MANAGEMENT ---
+    if (action === "ADD_COMMENT") {
+      var comment = data.comment;
+      if (!comment || !comment.postId || !comment.content) return error("Thiếu nội dung bình luận.");
+
+      var commentsSheet = createSheetIfNotExists(ss, CONFIG.SHEET_COMMENTS, ["ID", "Post_ID", "JSON_DATA", "Created_At", "Author"], "#0284c7");
+      var commentId = String(comment.id || Date.now());
+      var postIdStr = String(comment.postId);
+      var normalizedComment = {
+        id: commentId,
+        postId: postIdStr,
+        userId: String(comment.userId || ""),
+        userName: comment.userName || "Thành viên",
+        userAvatar: comment.userAvatar || "",
+        content: String(comment.content),
+        createdAt: Number(comment.createdAt) || Date.now()
+      };
+
+      commentsSheet.appendRow([
+        commentId,
+        postIdStr,
+        JSON.stringify(normalizedComment),
+        new Date(normalizedComment.createdAt),
+        normalizedComment.userName
+      ]);
+
+      // Cập nhật commentCount trên sheet Posts
+      var cRows = commentsSheet.getDataRange().getValues();
+      var totalComments = 0;
+      for (var c = 1; c < cRows.length; c++) {
+        if (String(cRows[c][1]) === postIdStr) totalComments++;
+      }
+
+      var postsSheet = ss.getSheetByName(CONFIG.SHEET_POSTS);
+      if (postsSheet) {
+        var pRows = postsSheet.getDataRange().getValues();
+        for (var p = 1; p < pRows.length; p++) {
+          if (String(pRows[p][0]) === postIdStr) {
+            try {
+              var postData = JSON.parse(pRows[p][1]);
+              postData.commentCount = totalComments;
+              postsSheet.getRange(p + 1, 2).setValue(JSON.stringify(postData));
+            } catch (err) {}
+            break;
+          }
+        }
+      }
+
+      return success({ comment: normalizedComment, commentCount: totalComments });
+    }
+
+    if (action === "GET_COMMENTS") {
+      var postIdStr = String(data.postId || "");
+      var commentsSheet = ss.getSheetByName(CONFIG.SHEET_COMMENTS);
+      if (!commentsSheet || !postIdStr) return success({ comments: [] });
+
+      var rows = commentsSheet.getDataRange().getValues();
+      var list = [];
+      for (var i = 1; i < rows.length; i++) {
+        if (String(rows[i][1]) === postIdStr && rows[i][2]) {
+          try {
+            list.push(JSON.parse(rows[i][2]));
+          } catch (err) {}
+        }
+      }
+      list.sort(function(a, b) {
+        return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+      });
+      return success({ comments: list });
     }
 
     // --- 4. CLUBS & METADATA MANAGEMENT (NEW) ---
@@ -236,6 +392,10 @@ function getJsonFromSheet(ss, sheetName) {
     } catch (e) {}
   }
   return result;
+}
+
+function doGet() {
+  return success({ message: "CLB Dai So Hoc Duong API Ready" });
 }
 
 function success(data) {

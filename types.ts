@@ -25,11 +25,11 @@ export interface SubCategory {
     name: string;
 }
 
-export type PostType = 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LINK' | 'MIXED';
+export type PostType = 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LINK' | 'MIXED' | 'EMBED';
 
 export interface MediaItem {
     url: string;
-    type: 'IMAGE' | 'VIDEO';
+    type: 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'EMBED';
 }
 
 export interface Post {
@@ -55,6 +55,7 @@ export interface Comment {
     postId: string;
     userId: string;
     userName: string;
+    userAvatar?: string;
     content: string;
     createdAt: number;
 }

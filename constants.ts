@@ -1,7 +1,7 @@
 // --- CẤU HÌNH LIÊN KẾT SERVER (BACKEND) ---
 // Bạn dán link App Script (đuôi /exec) vào đây. 
 // Khi nào muốn Test thì thay link Test vào, khi nào chạy thật thì thay link Thật vào.
-export const GOOGLE_APPS_SCRIPT_URL = import.meta.env.VITE_GOOGLE_APPS_SCRIPT_URL || 'https://script.google.com/macros/s/AKfycbxC0t5tbeeVtPMUONAWs4DPXMhh2FqCLUbae1r4U1jEQVmCVzDaPhB_tBKFQN-C_T2wdA/exec';
+export const GOOGLE_APPS_SCRIPT_URL = import.meta.env.VITE_GOOGLE_APPS_SCRIPT_URL || 'https://script.google.com/macros/s/AKfycbzAikZwjV9TkmLJtgSGNFiRWB4ex8VHfqyVbnz-ceG26JTAQ8K45Q3NqSpETqVLAvDBEw/exec';
 
 import backdropImg from './src/assets/images/digital_school_backdrop_1796523615991.jpg';
 import bannerImg from './src/assets/images/digital_club_banner_1796523615493.jpg';
