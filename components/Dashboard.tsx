@@ -175,7 +175,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
   const [posts, setPosts] = useState<Post[]>([]);
   const [selectedClubId, setSelectedClubId] = useState<string | null>(null);
   const [selectedSubCategoryId, setSelectedSubCategoryId] = useState<string | null>(null);
-  const [isSidebarOpen, setSidebarOpen] = useState(true);
+  const [isSidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true));
 
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showAI, setShowAI] = useState(false);
@@ -880,20 +880,36 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
   // -------------------- RENDER --------------------
   return (
     <div className="flex h-screen bg-sky-50 dark:bg-slate-900 overflow-hidden text-slate-900 dark:text-white font-sans transition-colors duration-300">
-      {/* SIDEBAR */}
-      <aside className={`${isSidebarOpen ? 'w-64' : 'w-0 md:w-20'} bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-r border-sky-100 dark:border-white/5 transition-all duration-300 flex flex-col z-20 absolute md:relative h-full overflow-hidden`}>
-        <div className="p-4 flex items-center gap-3 border-b border-sky-100 dark:border-white/5 h-16 shrink-0">
-          <img
-            src="/assets/aistudio/logo_dai_su_so_f07b8927.jpg"
-            alt="Logo CLB Đại Sứ Số Học Đường"
-            referrerPolicy="no-referrer"
-            className="w-10 h-10 rounded-full object-cover shrink-0 shadow-sm border border-sky-200 dark:border-white/20 bg-white"
-          />
-          <div className={`min-w-0 transition-all ${!isSidebarOpen && 'md:hidden'}`}>
-            <p className="font-display font-bold text-sm leading-tight text-slate-900 dark:text-white truncate">CLB ĐẠI SỨ SỐ HỌC ĐƯỜNG</p>
-            <p className="text-[11px] font-medium text-sky-700 dark:text-sky-300 truncate">TH Trần Đại Nghĩa</p>
-          </div>
-        </div>
+      {/* MOBILE SIDEBAR BACKDROP */}
+      {isSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-30 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* SIDEBAR */}
+      <aside className={`${isSidebarOpen ? 'w-64 border-r' : 'w-0 md:w-20 md:border-r'} bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-sky-100 dark:border-white/5 transition-all duration-300 flex flex-col z-40 md:z-20 absolute md:relative h-full overflow-hidden`}>
+        <div className="p-4 flex items-center gap-3 border-b border-sky-100 dark:border-white/5 h-16 shrink-0">
+          <img
+            src="/assets/aistudio/logo_dai_su_so_f07b8927.jpg"
+            alt="Logo CLB Đại Sứ Số Học Đường"
+            referrerPolicy="no-referrer"
+            className="w-10 h-10 rounded-full object-cover shrink-0 shadow-sm border border-sky-200 dark:border-white/20 bg-white"
+          />
+          <div className={`min-w-0 flex-1 transition-all ${!isSidebarOpen && 'md:hidden'}`}>
+            <p className="font-display font-bold text-sm leading-tight text-slate-900 dark:text-white truncate">CLB ĐẠI SỨ SỐ HỌC ĐƯỜNG</p>
+            <p className="text-[11px] font-medium text-sky-700 dark:text-sky-300 truncate">TH Trần Đại Nghĩa</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-sky-50 dark:text-white/70 dark:hover:bg-white/10"
+            aria-label="Đóng danh mục"
+          >
+            <X size={18} />
+          </button>
+        </div>
 
         <div className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1.5">
           <button
@@ -937,10 +953,51 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
           ))}
         </div>
 
-        <div className="p-4 border-t border-gray-100 dark:border-white/5 space-y-2">
+        <div className="p-3 border-t border-gray-100 dark:border-white/5 space-y-2 shrink-0">
+          {isSidebarOpen && (
+            <div className="rounded-xl bg-sky-50/90 dark:bg-white/5 border border-sky-100 dark:border-white/10 p-2.5">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={currentUser.avatar || getFallbackAvatar(currentUser.name)}
+                  alt={currentUser.name}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const fallback = getFallbackAvatar(currentUser.name);
+                    if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                  }}
+                  className="w-10 h-10 rounded-full object-cover shrink-0 border-2 border-sky-200 dark:border-white/20 bg-white"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{currentUser.name}</p>
+                  <p className="text-[11px] text-sky-700 dark:text-sky-300 font-medium truncate">
+                    {getRoleLabel(currentUser.role)}
+                    {currentUser.className ? ` · Lớp ${currentUser.className}` : ''}
+                  </p>
+                </div>
+              </div>
+              {currentUser.role !== 'GUEST' ? (
+                <button
+                  type="button"
+                  onClick={() => { openProfileModal(); if (window.innerWidth < 768) setSidebarOpen(false); }}
+                  className="mt-2 w-full py-1.5 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Edit2 size={12} /> Hồ sơ &amp; ảnh cá nhân
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="mt-2 w-full py-1.5 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <UserCircle size={13} /> Đăng nhập tài khoản
+                </button>
+              )}
+            </div>
+          )}
+
           {currentUser.role === 'ADMIN' && (
             <button
-              onClick={() => { setShowManageClubs(true); initCreateClub(); }}
+              onClick={() => { setShowManageClubs(true); initCreateClub(); if (window.innerWidth < 768) setSidebarOpen(false); }}
               className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 dark:hover:text-emerald-300 w-full px-2 py-2 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors"
             >
               <LayoutTemplate size={20} className="shrink-0" />
@@ -948,15 +1005,17 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
             </button>
           )}
 
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-3 text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300 w-full px-2 py-2 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
-          >
-            <LogOut size={20} className="shrink-0" />
-            <span className={`${!isSidebarOpen && 'md:hidden'}`}>Đăng xuất</span>
-          </button>
-        </div>
-      </aside>
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-3 text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300 w-full px-2 py-2 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+          >
+            <LogOut size={20} className="shrink-0" />
+            <span className={`${!isSidebarOpen && 'md:hidden'}`}>
+              {currentUser.role === 'GUEST' ? 'Đăng nhập / Thoát' : 'Đăng xuất'}
+            </span>
+          </button>
+        </div>
+      </aside>
 
       {/* MAIN */}
       <main className="flex-1 flex flex-col relative w-full overflow-hidden">
@@ -970,58 +1029,60 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
           <div className="absolute inset-0 bg-gradient-to-br from-sky-50/80 via-white/75 to-amber-50/80 dark:from-slate-900/92 dark:via-slate-900/88 dark:to-slate-950/92" />
         </div>
 
-        <header className="h-16 bg-white/90 dark:bg-slate-800/85 backdrop-blur-md border-b border-sky-100 dark:border-white/5 flex items-center justify-between px-4 sticky top-0 z-30 transition-colors duration-300">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(!isSidebarOpen)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg">
-              <Menu size={20} />
-            </button>
+        <header className="h-16 bg-white/90 dark:bg-slate-800/85 backdrop-blur-md border-b border-sky-100 dark:border-white/5 flex items-center justify-between gap-2 px-2.5 sm:px-4 sticky top-0 z-30 transition-colors duration-300">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <button onClick={() => setSidebarOpen(!isSidebarOpen)} className="p-1.5 sm:p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg shrink-0">
+              <Menu size={20} />
+            </button>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
               <CategoryLogo
                 icon={selectedClubId ? (clubs.find(c => c.id === selectedClubId)?.icon || 'Star') : 'Overview'}
                 clubName={selectedClubId ? clubs.find(c => c.id === selectedClubId)?.name : undefined}
                 size="sm"
               />
-              <div className="flex flex-col">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
+              <div className="flex flex-col min-w-0">
+                <h2 className="text-sm sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                   {selectedClubId ? clubs.find(c => c.id === selectedClubId)?.name : 'Tất cả hoạt động'}
                 </h2>
                 {selectedSubCategoryId && (
-                  <span className="text-xs text-primary flex items-center gap-1">
-                    <ChevronRight size={10} /> {subCategories.find(s => s.id === selectedSubCategoryId)?.name}
+                  <span className="text-xs text-primary flex items-center gap-1 truncate">
+                    <ChevronRight size={10} className="shrink-0" /> {subCategories.find(s => s.id === selectedSubCategoryId)?.name}
                   </span>
                 )}
               </div>
             </div>
-          </div>
+          </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               data-intro-audio-toggle="true"
               onClick={toggleIntroAudio}
               title={isIntroPlaying ? 'Tạm dừng âm thanh giới thiệu' : 'Phát âm thanh giới thiệu'}
-              className="p-2 text-gray-500 dark:text-white/60 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg transition-colors"
+              className="p-1.5 sm:p-2 text-gray-500 dark:text-white/60 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg transition-colors"
             >
-              {isIntroPlaying ? <Volume2 size={20} className="text-green-600 dark:text-green-400" /> : <VolumeX size={20} />}
+              {isIntroPlaying ? <Volume2 size={19} className="text-green-600 dark:text-green-400" /> : <VolumeX size={19} />}
             </button>
 
-            <button onClick={toggleTheme} className="p-2 text-gray-500 dark:text-white/60 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg transition-colors">
-              {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
-            </button>
+            <button onClick={toggleTheme} className="p-1.5 sm:p-2 text-gray-500 dark:text-white/60 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg transition-colors">
+              {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+            </button>
 
-            <button
-              onClick={() => setShowAI(!showAI)}
-              className="p-2 bg-gradient-to-r from-indigo-500 to-purple-500 rounded-lg hover:opacity-90 transition-opacity flex items-center gap-2 text-white"
-            >
-              <Sparkles size={18} />
-              <span className="hidden md:inline text-xs font-bold">Trợ lý AI</span>
-            </button>
+            <button
+              onClick={() => setShowAI(!showAI)}
+              className="p-1.5 sm:p-2 bg-gradient-to-r from-indigo-500 to-purple-500 rounded-lg hover:opacity-90 transition-opacity flex items-center gap-2 text-white"
+              title="Trợ lý AI"
+            >
+              <Sparkles size={18} />
+              <span className="hidden md:inline text-xs font-bold">Trợ lý AI</span>
+            </button>
 
             {currentUser.role !== 'GUEST' && (
               <button
                 onClick={() => { resetUploadForm(); setShowUploadModal(true); }}
-                className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                className="flex items-center gap-1.5 sm:gap-2 bg-primary hover:bg-primary/90 text-white px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors"
+                title="Đăng bài mới"
               >
                 <Plus size={18} />
                 <span className="hidden sm:inline">Đăng bài</span>
@@ -1158,9 +1219,97 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
           </div>
         </header>
 
-        {/* POSTS GRID WITH BRIGHT DIGITAL TECH BACKDROP */}
-        <div className="flex-1 relative z-10 overflow-y-auto">
-          <div className="p-4 md:p-6">
+        {/* POSTS GRID WITH BRIGHT DIGITAL TECH BACKDROP */}
+        <div className="flex-1 relative z-10 overflow-y-auto">
+          <div className="p-3 sm:p-4 md:p-6">
+            {/* MOBILE PERSONAL ACCOUNT CARD */}
+            <div className="md:hidden mb-4 rounded-2xl bg-white/95 dark:bg-slate-800/95 border border-sky-200/80 dark:border-white/10 shadow-sm p-3.5">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={currentUser.role !== 'GUEST' ? openProfileModal : toggleProfileMenu}
+                  className="relative shrink-0 rounded-full focus:outline-none"
+                  title="Tài khoản cá nhân"
+                >
+                  <img
+                    src={currentUser.avatar || getFallbackAvatar(currentUser.name)}
+                    alt={currentUser.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const fallback = getFallbackAvatar(currentUser.name);
+                      if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                    }}
+                    className="w-12 h-12 rounded-full object-cover border-2 border-sky-300 dark:border-white/20 bg-white shadow-xs"
+                  />
+                  {currentUser.role !== 'GUEST' && (
+                    <span className="absolute -bottom-0.5 -right-0.5 bg-sky-600 text-white p-1 rounded-full border-2 border-white dark:border-slate-800 shadow-xs">
+                      <Camera size={10} />
+                    </span>
+                  )}
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{currentUser.name}</p>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 dark:bg-white/10 text-sky-700 dark:text-sky-300">
+                      {getRoleIcon(currentUser.role)}
+                      <span>{getRoleLabel(currentUser.role)}</span>
+                    </span>
+                  </div>
+                  {currentUser.role !== 'GUEST' ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-300">
+                      <span className="truncate max-w-full">{currentUser.email}</span>
+                      <span>Lớp: <strong className="text-slate-800 dark:text-white">{currentUser.className || 'Chưa cập nhật'}</strong></span>
+                      {currentUser.birthDate && (
+                        <span>Ngày sinh: <strong className="text-slate-800 dark:text-white">{formatBirthDate(currentUser.birthDate)}</strong></span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      Đang xem với tư cách Khách. Đăng nhập để cập nhật hồ sơ và đăng bài.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-3 pt-2.5 border-t border-sky-100 dark:border-white/10 flex flex-wrap items-center gap-2">
+                {currentUser.role !== 'GUEST' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={openProfileModal}
+                      className="flex-1 min-w-[130px] py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                    >
+                      <Edit2 size={13} /> Cập nhật hồ sơ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { resetUploadForm(); setShowUploadModal(true); }}
+                      className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                    >
+                      <Plus size={14} /> Đăng bài
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      title="Đăng xuất / Đổi tài khoản"
+                      className="py-2 px-2.5 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 text-xs font-bold flex items-center justify-center gap-1 transition-colors"
+                    >
+                      <LogOut size={14} /> Thoát
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                  >
+                    <UserCircle size={15} /> Đăng nhập tài khoản thành viên
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* HERO BANNER */}
             <div className="mb-6 rounded-2xl overflow-hidden bg-yellow-50/95 dark:bg-slate-800/90 border border-amber-200/90 dark:border-white/10 shadow-sm grid grid-cols-1 md:grid-cols-12 items-stretch">
               <div className="md:col-span-7 p-5 md:p-6 flex items-center gap-4">
