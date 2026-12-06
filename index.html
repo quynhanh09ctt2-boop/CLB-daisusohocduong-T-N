@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+    <title>CLB Đại Sứ Số Học Đường - Trường Tiểu học Trần Đại Nghĩa</title>
+    <link rel="icon" type="image/jpeg" href="/assets/aistudio/logo_dai_su_so_f07b8927.jpg" />
+    <meta name="description" content="Cổng thông tin sinh hoạt câu lạc bộ và học liệu số dành cho học sinh, phụ huynh và giáo viên Trường Tiểu học Trần Đại Nghĩa." />
+    <meta property="og:title" content="CLB Đại Sứ Số Học Đường - Trường Tiểu học Trần Đại Nghĩa" />
+    <meta property="og:description" content="Cổng thông tin sinh hoạt câu lạc bộ và học liệu số dành cho học sinh, phụ huynh và giáo viên Trường Tiểu học Trần Đại Nghĩa." />
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', '"DM Sans"', 'sans-serif'],
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+            },
+            colors: {
+              primary: '#0284c7',
+              secondary: '#0ea5e9',
+              sunshine: '#f59e0b',
+              mint: '#10b981',
+              accent: '#f43f5e',
+              dark: '#0f172a',
+              surface: '#1e293b',
+            },
+            animation: { 'fade-in': 'fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1)' },
+            keyframes: {
+              fadeIn: {
+                '0%': { opacity: '0', transform: 'translateY(8px)' },
+                '100%': { opacity: '1', transform: 'translateY(0)' },
+              }
+            }
+          }
+        }
+      }
+    </script>
+
+    <style>
+      html, body, #root {
+        height: 100%;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        background-color: #f0f9ff;
+        color: #0f172a;
+      }
+      html.dark, html.dark body, html.dark #root {
+        background-color: #0f172a;
+        color: #f8fafc;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="index.tsx"></script>
+  </body>
+</html>
