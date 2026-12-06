@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { User, Club, Post, SubCategory, MediaItem, Comment } from '../types';
 import {
   subscribeToClubs, subscribeToPosts, logoutUser,
@@ -182,6 +183,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
   const [viewPost, setViewPost] = useState<Post | null>(null);
 
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [profileMenuPos, setProfileMenuPos] = useState<{ top: number; right: number }>({ top: 68, right: 16 });
+  const profileTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const modalAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const [isAvatarUploading, setIsAvatarUploading] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileName, setProfileName] = useState(user.name);
@@ -287,6 +292,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
     setShowProfileModal(true);
   };
 
+  const toggleProfileMenu = () => {
+    setProfileMessage(null);
+    if (!showProfileMenu && profileTriggerRef.current) {
+      const rect = profileTriggerRef.current.getBoundingClientRect();
+      setProfileMenuPos({
+        top: Math.round(rect.bottom + 10),
+        right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+      });
+    }
+    setShowProfileMenu((prev) => !prev);
+  };
+
   // -------------------- AVATAR & PROFILE --------------------
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -294,8 +311,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
     setIsAvatarUploading(true);
     setProfileMessage(null);
     try {
-      const updated = await updateUserProfile({ avatarFile: file });
+      const updated = await updateUserProfile({ avatarFile: file }, currentUser);
       setCurrentUser(updated);
+      setProfileAvatarPreview(updated.avatar);
       onUserUpdate?.(updated);
       setProfileMessage({ type: 'success', text: 'Đã cập nhật ảnh đại diện!' });
     } catch (error: any) {
@@ -309,7 +327,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
   const handleProfileAvatarFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    if (file.type && !file.type.startsWith('image/')) {
       setProfileMessage({ type: 'error', text: 'Vui lòng chọn tệp hình ảnh hợp lệ.' });
       e.target.value = '';
       return;
@@ -346,7 +364,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
         birthDate: profileBirthDate,
         avatarFile: pendingAvatarFile || undefined,
         avatarUrl: !pendingAvatarFile ? profileAvatarPreview : undefined,
-      });
+      }, currentUser);
       setCurrentUser(updated);
       onUserUpdate?.(updated);
       setPendingAvatarFile(null);
@@ -937,7 +955,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
           <div className="absolute inset-0 bg-gradient-to-br from-sky-50/80 via-white/75 to-amber-50/80 dark:from-slate-900/92 dark:via-slate-900/88 dark:to-slate-950/92" />
         </div>
 
-        <header className="h-16 bg-white/90 dark:bg-slate-800/85 backdrop-blur-md border-b border-sky-100 dark:border-white/5 flex items-center justify-between px-4 sticky top-0 z-10 transition-colors duration-300">
+        <header className="h-16 bg-white/90 dark:bg-slate-800/85 backdrop-blur-md border-b border-sky-100 dark:border-white/5 flex items-center justify-between px-4 sticky top-0 z-30 transition-colors duration-300">
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(!isSidebarOpen)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg">
               <Menu size={20} />
@@ -997,7 +1015,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
 
             <div className="relative">
               <button
-                onClick={() => { setProfileMessage(null); setShowProfileMenu(!showProfileMenu); }}
+                ref={profileTriggerRef}
+                type="button"
+                onClick={toggleProfileMenu}
                 className="flex items-center gap-2 rounded-full focus:outline-none group"
                 title="Tài khoản cá nhân"
               >
@@ -1009,11 +1029,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                 />
               </button>
 
-              {showProfileMenu && (
-                <>
-                  <div className="fixed inset-0 z-30" onClick={() => setShowProfileMenu(false)} />
+              {showProfileMenu && createPortal(
+                <div className="fixed inset-0 z-[9990]">
+                  <div
+                    className="fixed inset-0 bg-slate-900/20 backdrop-blur-[1px]"
+                    onClick={() => setShowProfileMenu(false)}
+                  />
 
-                  <div className="absolute right-0 mt-3 w-80 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-sky-100 dark:border-white/10 p-5 z-40 animate-fade-in">
+                  <div
+                    style={{ top: `${profileMenuPos.top}px`, right: `${profileMenuPos.right}px` }}
+                    className="fixed w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-sky-100 dark:border-white/10 p-5 z-[9991] animate-fade-in max-h-[calc(100vh-5.5rem)] overflow-y-auto"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div className="flex flex-col items-center">
                       <div className="relative mb-3 group">
                         <img
@@ -1025,8 +1052,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
 
                         {currentUser.role !== 'GUEST' && (
                           <>
-                            <label
-                              htmlFor="avatar-upload"
+                            <button
+                              type="button"
+                              onClick={() => menuAvatarInputRef.current?.click()}
+                              disabled={isAvatarUploading}
                               title="Đổi ảnh đại diện"
                               className="absolute bottom-0 right-0 bg-white dark:bg-slate-700 p-1.5 rounded-full border border-sky-200 dark:border-white/15 shadow-md cursor-pointer hover:bg-sky-50 dark:hover:bg-slate-600 transition-colors"
                             >
@@ -1035,8 +1064,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                               ) : (
                                 <Camera size={14} className="text-sky-600 dark:text-white" />
                               )}
-                            </label>
-                            <input id="avatar-upload" type="file" hidden accept="image/*" onChange={handleAvatarChange} disabled={isAvatarUploading} />
+                            </button>
+                            <input
+                              ref={menuAvatarInputRef}
+                              type="file"
+                              className="hidden"
+                              accept="image/*"
+                              onChange={handleAvatarChange}
+                              disabled={isAvatarUploading}
+                            />
                           </>
                         )}
                       </div>
@@ -1092,6 +1128,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                       )}
 
                       <button
+                        type="button"
                         onClick={handleLogout}
                         className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors text-sm font-bold border border-rose-200 dark:border-rose-500/20"
                       >
@@ -1099,7 +1136,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                       </button>
                     </div>
                   </div>
-                </>
+                </div>,
+                document.body
               )}
             </div>
           </div>
@@ -1766,9 +1804,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
       )}
 
       {/* PERSONAL PROFILE MODAL */}
-      {showProfileModal && (
+      {showProfileModal && createPortal(
         <div
-          className="fixed inset-0 z-[110] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setShowProfileModal(false)}
         >
           <div
@@ -1799,28 +1837,30 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                     referrerPolicy="no-referrer"
                     className="w-24 h-24 rounded-full object-cover border-4 border-sky-100 dark:border-white/10 shadow-md bg-white"
                   />
-                  <label
-                    htmlFor="profile-modal-avatar"
+                  <button
+                    type="button"
+                    onClick={() => modalAvatarInputRef.current?.click()}
                     className="absolute bottom-0 right-0 bg-sky-600 hover:bg-sky-700 text-white p-2 rounded-full shadow-md cursor-pointer transition-colors border-2 border-white dark:border-slate-800"
                     title="Chọn ảnh mới"
                   >
                     <Camera size={15} />
-                  </label>
+                  </button>
                   <input
-                    id="profile-modal-avatar"
+                    ref={modalAvatarInputRef}
                     type="file"
-                    hidden
+                    className="hidden"
                     accept="image/*"
                     onChange={handleProfileAvatarFileSelect}
                   />
                 </div>
                 <div className="flex items-center gap-3">
-                  <label
-                    htmlFor="profile-modal-avatar"
+                  <button
+                    type="button"
+                    onClick={() => modalAvatarInputRef.current?.click()}
                     className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
                   >
                     Tải ảnh từ thiết bị
-                  </label>
+                  </button>
                   <span aria-hidden="true" className="text-slate-300 dark:text-white/20">·</span>
                   <button
                     type="button"
@@ -1911,7 +1951,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

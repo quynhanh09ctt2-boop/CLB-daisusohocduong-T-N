@@ -23,7 +23,20 @@ const getLocalData = <T>(key: string, initialData: T): T => {
 };
 
 const setLocalData = (key: string, data: any) => {
-    try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) { console.error("Full Disk?", e); }
+    try {
+        localStorage.setItem(key, JSON.stringify(data));
+    } catch (e) {
+        if (key === STORAGE_KEYS.USER || key === STORAGE_KEYS.USER_PROFILES) {
+            try {
+                localStorage.removeItem(STORAGE_KEYS.POSTS);
+                localStorage.setItem(key, JSON.stringify(data));
+                return;
+            } catch (retryErr) {
+                console.error("Storage full even after cache clear:", retryErr);
+            }
+        }
+        console.error("Full Disk?", e);
+    }
 };
 
 export const getScriptUrl = (): string => GOOGLE_APPS_SCRIPT_URL;
@@ -243,29 +256,27 @@ export const loginAsGuest = async (): Promise<User> => {
 
 export const logoutUser = async () => { localStorage.removeItem(STORAGE_KEYS.USER); window.location.reload(); };
 
-export const updateUserProfile = async (updates: {
-    name?: string;
-    className?: string;
-    birthDate?: string;
-    avatarFile?: File;
-    avatarUrl?: string;
-}): Promise<User> => {
-    const savedUser = getLocalData<User | null>(STORAGE_KEYS.USER, null);
+export const updateUserProfile = async (
+    updates: {
+        name?: string;
+        className?: string;
+        birthDate?: string;
+        avatarFile?: File;
+        avatarUrl?: string;
+    },
+    fallbackUser?: User
+): Promise<User> => {
+    const savedUser = getLocalData<User | null>(STORAGE_KEYS.USER, null) || fallbackUser || null;
     if (!savedUser) throw new Error("Chưa đăng nhập.");
     if (savedUser.role === 'GUEST') throw new Error("Tài khoản Khách không thể cập nhật hồ sơ cá nhân.");
 
     let nextAvatar = updates.avatarUrl !== undefined ? updates.avatarUrl : savedUser.avatar;
 
     if (updates.avatarFile) {
-        if (!updates.avatarFile.type.startsWith('image/')) {
+        if (updates.avatarFile.type && !updates.avatarFile.type.startsWith('image/')) {
             throw new Error("Vui lòng chọn tệp hình ảnh hợp lệ.");
         }
-        try {
-            nextAvatar = await uploadFileToStorage(updates.avatarFile);
-        } catch (err) {
-            // Fallback nén ảnh cục bộ để tài khoản cá nhân luôn cập nhật được ảnh đại diện ngay cả khi không có quyền Drive
-            nextAvatar = await compressAvatarToDataUrl(updates.avatarFile);
-        }
+        nextAvatar = await compressAvatarToDataUrl(updates.avatarFile, 240);
     }
 
     const nextName = updates.name !== undefined && updates.name.trim() ? updates.name.trim() : savedUser.name;
@@ -281,7 +292,7 @@ export const updateUserProfile = async (updates: {
     };
 
     setLocalData(STORAGE_KEYS.USER, updatedUser);
-    saveProfileForEmail(savedUser.email, {
+    saveProfileForEmail(updatedUser.email, {
         name: updatedUser.name,
         avatar: updatedUser.avatar,
         className: updatedUser.className,
@@ -303,17 +314,14 @@ export const updateUserProfile = async (updates: {
         notifyPostSubscribers();
     }
 
-    try {
-        await callScriptApi('UPDATE_PROFILE', {
-            email: updatedUser.email,
-            name: updatedUser.name,
-            avatarUrl: updatedUser.avatar,
-            className: updatedUser.className,
-            birthDate: updatedUser.birthDate,
-        });
-    } catch (e) {
-        // Bỏ qua nếu backend Apps Script chưa bật action UPDATE_PROFILE, dữ liệu cục bộ vẫn được lưu đầy đủ
-    }
+    // Đồng bộ ngầm lên Google Apps Script (không làm treo nút Lưu)
+    callScriptApi('UPDATE_PROFILE', {
+        email: updatedUser.email,
+        name: updatedUser.name,
+        avatarUrl: updatedUser.avatar,
+        className: updatedUser.className,
+        birthDate: updatedUser.birthDate,
+    }).catch(() => {});
 
     return updatedUser;
 };
