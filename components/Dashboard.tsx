@@ -1153,9 +1153,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                 <div className="p-4 flex items-center gap-3 z-30 relative pointer-events-auto">
                   <img src={post.authorAvatar} className="w-8 h-8 rounded-full object-cover" alt="" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{post.authorName}</p>
-                    <p className="text-xs text-gray-500 dark:text-white/40">{new Date(post.createdAt).toLocaleDateString('vi-VN')}</p>
-                  </div>
+                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{post.authorName}</p>
+                  </div>
 
                   <div className="flex gap-1">
                     {(currentUser.role === 'ADMIN' || currentUser.id === post.userId) && (
@@ -1678,9 +1677,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                 <div className="flex items-center gap-3 mb-4">
                   <img src={viewPost.authorAvatar} className="w-10 h-10 rounded-full" alt="" />
                   <div>
-                    <p className="font-bold text-gray-900 dark:text-white">{viewPost.authorName}</p>
-                    <p className="text-xs text-gray-500 dark:text-white/50">{new Date(viewPost.createdAt).toLocaleDateString('vi-VN')}</p>
-                  </div>
+                    <p className="font-bold text-gray-900 dark:text-white">{viewPost.authorName}</p>
+                  </div>
                 </div>
 
                 <h2 className="text-xl font-bold mb-2 text-gray-900 dark:text-white">{viewPost.title}</h2>
