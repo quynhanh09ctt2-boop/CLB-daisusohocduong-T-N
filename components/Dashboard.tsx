@@ -3,11 +3,11 @@ import { createPortal } from 'react-dom';
 import { User, Club, Post, SubCategory, MediaItem, Comment } from '../types';
 import {
   subscribeToClubs, subscribeToPosts, logoutUser,
-  addPost, deletePost, updatePost, uploadFileToStorage,
+  addPost, deletePost, updatePost, togglePostLike, uploadFileToStorage,
   addClub, updateClub, deleteClub,
   subscribeToSubCategories, addSubCategory, deleteSubCategory,
-  addComment, getComments,
-  updateUserProfile,
+  addComment, subscribeToPostComments,
+  updateUserProfile, subscribeToCurrentUser,
 } from '../services/storage';
 import {
   Menu, X, Plus, LogOut, Search, Image as ImageIcon,
@@ -233,27 +233,39 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
 
   const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
 
-  // -------------------- SUBSCRIPTIONS --------------------
-  useEffect(() => {
-    const u1 = subscribeToClubs((d) => {
-      setClubs(d);
-      if (!targetClubId && d.length > 0) setTargetClubId(d[0].id);
-    });
-    const u2 = subscribeToSubCategories(setSubCategories);
-    const u3 = subscribeToPosts(setPosts);
-    return () => { u1(); u2(); u3(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // -------------------- SUBSCRIPTIONS --------------------
+  useEffect(() => {
+    const u1 = subscribeToClubs((d) => {
+      setClubs(d);
+      if (!targetClubId && d.length > 0) setTargetClubId(d[0].id);
+    });
+    const u2 = subscribeToSubCategories(setSubCategories);
+    const u3 = subscribeToPosts(setPosts);
+    const u4 = subscribeToCurrentUser((updated) => {
+      setCurrentUser(updated);
+      onUserUpdate?.(updated);
+    });
+    return () => { u1(); u2(); u3(); u4(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const handleLogout = () => { logoutUser(); onLogout(); };
+  const handleLogout = () => { logoutUser(); onLogout(); };
 
-  // -------------------- COMMENTS LOAD --------------------
-  useEffect(() => {
-    if (viewPost) {
-      setPostComments([]);
-      getComments(viewPost.id).then(setPostComments);
-    }
-  }, [viewPost]);
+  // -------------------- COMMENTS LOAD & LIVE POST SYNC --------------------
+  const viewPostId = viewPost?.id;
+  useEffect(() => {
+    if (!viewPostId) return;
+    setPostComments([]);
+    return subscribeToPostComments(viewPostId, setPostComments);
+  }, [viewPostId]);
+
+  useEffect(() => {
+    if (!viewPostId) return;
+    const latest = posts.find(p => p.id === viewPostId);
+    if (latest) {
+      setViewPost(latest);
+    }
+  }, [posts, viewPostId]);
 
   // -------------------- ROLE HELPERS --------------------
   const getRoleLabel = (role: string) => {
@@ -406,7 +418,11 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
     if (viewPost?.id === post.id) setViewPost(updatedPost);
 
     try {
-      await updatePost(updatedPost);
+      const syncedPost = await togglePostLike(post.id, currentUser.id);
+      if (syncedPost) {
+        setPosts(prev => prev.map(p => p.id === post.id ? syncedPost : p));
+        if (viewPost?.id === post.id) setViewPost(syncedPost);
+      }
     } catch (err) {
       console.error("Lỗi like", err);
     }
@@ -431,15 +447,13 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
 
     try {
       await addComment(commentData);
-      setPostComments(prev => [commentData, ...prev]);
       setNewComment('');
 
       const updatedPost = { ...viewPost, commentCount: (viewPost.commentCount || 0) + 1 };
       setViewPost(updatedPost);
       setPosts(prev => prev.map(p => p.id === updatedPost.id ? updatedPost : p));
-      await updatePost(updatedPost);
     } catch (err) {
-      alert("Lỗi gửi bình luận");
+      console.error("Lỗi gửi bình luận", err);
     } finally {
       setIsSendingComment(false);
     }
