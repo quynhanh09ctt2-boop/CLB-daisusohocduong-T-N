@@ -92,17 +92,22 @@ function doPost(e) {
       var usersSheet = ss.getSheetByName(CONFIG.SHEET_USERS);
       if(!usersSheet) return error("Lỗi: Chưa chạy setupSystem()");
 
-      var inputEmail = data.email.toLowerCase().trim();
+      var inputEmail = String(data.email || "").toLowerCase().trim();
+      if (!inputEmail) return error("Vui lòng nhập email tài khoản.");
       var rows = usersSheet.getDataRange().getValues();
       var user = null;
 
       for (var i = 1; i < rows.length; i++) {
-        var sheetEmail = String(rows[i][0]).toLowerCase().trim();
-        if (sheetEmail === inputEmail) {
+        var sheetEmail = String(rows[i][0] || "").toLowerCase().trim();
+        if (sheetEmail && sheetEmail === inputEmail) {
+          var normalizedRole = String(rows[i][2] || "").trim().toUpperCase();
+          if (normalizedRole !== "ADMIN" && normalizedRole !== "TEACHER" && normalizedRole !== "MEMBER") {
+            return error("Tài khoản '" + inputEmail + "' chưa có quyền truy cập hợp lệ.");
+          }
           user = {
             email: rows[i][0],
             name: rows[i][1],
-            role: rows[i][2],
+            role: normalizedRole,
             avatar: rows[i][4] || "",
             className: rows[i][5] || "",
             birthDate: rows[i][6] ? String(rows[i][6]) : ""
@@ -124,34 +129,26 @@ function doPost(e) {
         usersSheet.getRange(1, 5, 1, 3).setValues([["Avatar", "Class", "BirthDate"]]);
       }
 
-      var targetEmail = (data.email || "").toLowerCase().trim();
+      var targetEmail = String(data.email || "").toLowerCase().trim();
       if (!targetEmail) return error("Thiếu email tài khoản.");
 
       var rows = usersSheet.getDataRange().getValues();
       var foundRow = -1;
       for (var r = 1; r < rows.length; r++) {
-        if (String(rows[r][0]).toLowerCase().trim() === targetEmail) {
+        if (String(rows[r][0] || "").toLowerCase().trim() === targetEmail) {
           foundRow = r + 1;
           break;
         }
       }
 
       if (foundRow === -1) {
-        usersSheet.appendRow([
-          targetEmail,
-          data.name || targetEmail.split("@")[0],
-          "MEMBER",
-          new Date(),
-          data.avatarUrl || "",
-          data.className || "",
-          data.birthDate || ""
-        ]);
-      } else {
-        if (data.name) usersSheet.getRange(foundRow, 2).setValue(data.name);
-        if (data.avatarUrl !== undefined) usersSheet.getRange(foundRow, 5).setValue(data.avatarUrl);
-        if (data.className !== undefined) usersSheet.getRange(foundRow, 6).setValue(data.className);
-        if (data.birthDate !== undefined) usersSheet.getRange(foundRow, 7).setValue(data.birthDate);
+        return error("Email '" + targetEmail + "' chưa được quản trị viên cấp quyền trên trang tính.");
       }
+
+      if (data.name) usersSheet.getRange(foundRow, 2).setValue(data.name);
+      if (data.avatarUrl !== undefined) usersSheet.getRange(foundRow, 5).setValue(data.avatarUrl);
+      if (data.className !== undefined) usersSheet.getRange(foundRow, 6).setValue(data.className);
+      if (data.birthDate !== undefined) usersSheet.getRange(foundRow, 7).setValue(data.birthDate);
       return success({ message: "Profile updated" });
     }
 

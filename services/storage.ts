@@ -212,58 +212,55 @@ const saveProfileForEmail = (email: string, profile: Partial<User>) => {
 };
 
 // --- AUTH ---
-export const loginWithSchoolAccount = async (
+const ALLOWED_MEMBER_ROLES = ['ADMIN', 'TEACHER', 'MEMBER'] as const;
+type AllowedMemberRole = (typeof ALLOWED_MEMBER_ROLES)[number];
+
+const parseAllowedRole = (role: unknown): AllowedMemberRole | null => {
+    const normalized = String(role || '').trim().toUpperCase();
+    return (ALLOWED_MEMBER_ROLES as readonly string[]).includes(normalized)
+        ? (normalized as AllowedMemberRole)
+        : null;
+};
+
+const verifyAccountWithSheet = async (
     email: string,
-    name: string,
+    optionalName?: string,
     extraProfile?: { className?: string; birthDate?: string }
 ): Promise<User> => {
     const normalizedEmail = email.toLowerCase().trim();
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        throw new Error('Vui lòng nhập địa chỉ Gmail hợp lệ.');
+    }
+
+    const result = await callScriptApi('LOGIN', { email: normalizedEmail });
+    if (!result || !result.user || !result.user.email) {
+        throw new Error(`Email '${normalizedEmail}' chưa được Quản trị viên cấp quyền trên trang tính.`);
+    }
+
+    const verifiedRole = parseAllowedRole(result.user.role);
+    if (!verifiedRole) {
+        throw new Error(`Tài khoản '${normalizedEmail}' chưa có quyền truy cập hợp lệ trên trang tính.`);
+    }
+
     const savedProfile = getSavedProfileForEmail(normalizedEmail);
     const cleanedClass = extraProfile?.className?.trim();
     const cleanedBirthDate = extraProfile?.birthDate?.trim();
+    const sheetName = typeof result.user.name === 'string' ? result.user.name.trim() : '';
+    const resolvedName = sheetName || savedProfile.name || optionalName?.trim() || normalizedEmail.split('@')[0];
+    const sheetAvatar = typeof result.user.avatar === 'string' ? result.user.avatar.trim() : '';
+    const resolvedAvatar = sheetAvatar || savedProfile.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(resolvedName)}&background=0284c7&color=fff`;
 
-    try {
-        const result = await callScriptApi('LOGIN', { email: normalizedEmail });
-        if (result && result.user) {
-            const resolvedName = savedProfile.name || result.user.name || name || normalizedEmail.split('@')[0];
-            const user: User = {
-                ...result.user,
-                id: result.user.email.replace(/[^a-zA-Z0-9]/g, ''),
-                name: resolvedName,
-                avatar: savedProfile.avatar || result.user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(resolvedName)}&background=0284c7&color=fff`,
-                className: cleanedClass || savedProfile.className || result.user.className || '',
-                birthDate: cleanedBirthDate || savedProfile.birthDate || result.user.birthDate || '',
-            };
-            saveProfileForEmail(normalizedEmail, {
-                name: user.name,
-                avatar: user.avatar,
-                className: user.className,
-                birthDate: user.birthDate,
-            });
-            setLocalData(STORAGE_KEYS.USER, user);
-            return user;
-        }
-    } catch (e: any) { console.warn("Login Online failed, falling back...", e.message); }
-
-    await new Promise(resolve => setTimeout(resolve, 400));
-    let role: 'ADMIN' | 'TEACHER' | 'MEMBER' = 'MEMBER';
-    if (normalizedEmail.includes('admin') || normalizedEmail === 'hieutruong@tdn.edu.vn' || normalizedEmail === 'hieutruong@tvd.edu.vn') {
-        role = 'ADMIN';
-    } else if (normalizedEmail.endsWith('@tdn.edu.vn') || normalizedEmail.endsWith('@tvd.edu.vn') || normalizedEmail.includes('gv')) {
-        role = 'TEACHER';
-    }
-
-    const displayName = name?.trim() || savedProfile.name || normalizedEmail.split('@')[0];
     const user: User = {
-        id: normalizedEmail.replace(/[^a-zA-Z0-9]/g, ''),
-        email: normalizedEmail,
-        name: displayName,
-        avatar: savedProfile.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=0284c7&color=fff`,
-        role,
-        className: cleanedClass || savedProfile.className || '',
-        birthDate: cleanedBirthDate || savedProfile.birthDate || '',
+        id: String(result.user.email).toLowerCase().trim().replace(/[^a-zA-Z0-9]/g, ''),
+        email: String(result.user.email).toLowerCase().trim(),
+        name: resolvedName,
+        avatar: resolvedAvatar,
+        role: verifiedRole,
+        className: cleanedClass || (typeof result.user.className === 'string' ? result.user.className.trim() : '') || savedProfile.className || '',
+        birthDate: cleanedBirthDate || (typeof result.user.birthDate === 'string' ? result.user.birthDate.trim() : '') || savedProfile.birthDate || '',
     };
-    saveProfileForEmail(normalizedEmail, {
+
+    saveProfileForEmail(user.email, {
         name: user.name,
         avatar: user.avatar,
         className: user.className,
@@ -271,6 +268,21 @@ export const loginWithSchoolAccount = async (
     });
     setLocalData(STORAGE_KEYS.USER, user);
     return user;
+};
+
+export const loginWithSchoolAccount = async (
+    email: string,
+    name: string,
+    extraProfile?: { className?: string; birthDate?: string }
+): Promise<User> => {
+    try {
+        return await verifyAccountWithSheet(email, name, extraProfile);
+    } catch (e: any) {
+        if (e?.name === 'AbortError') {
+            throw new Error('Kết nối kiểm tra tài khoản quá thời gian. Vui lòng thử lại.');
+        }
+        throw new Error(e?.message || 'Không thể xác thực tài khoản trên trang tính.');
+    }
 };
 
 export const loginAsGuest = async (): Promise<User> => {
@@ -357,7 +369,39 @@ export const changeUserAvatar = async (file: File): Promise<string> => {
     return updatedUser.avatar;
 };
 
-export const subscribeToAuth = (callback: (user: User | null) => void) => { const user = getLocalData<User | null>(STORAGE_KEYS.USER, null); callback(user); return () => {}; };
+export const subscribeToAuth = (callback: (user: User | null) => void) => {
+    let cancelled = false;
+    const cachedUser = getLocalData<User | null>(STORAGE_KEYS.USER, null);
+
+    if (!cachedUser) {
+        callback(null);
+        return () => { cancelled = true; };
+    }
+
+    if (cachedUser.role === 'GUEST') {
+        callback(cachedUser);
+        return () => { cancelled = true; };
+    }
+
+    if (!cachedUser.email) {
+        localStorage.removeItem(STORAGE_KEYS.USER);
+        callback(null);
+        return () => { cancelled = true; };
+    }
+
+    verifyAccountWithSheet(cachedUser.email)
+        .then((verifiedUser) => {
+            if (!cancelled) callback(verifiedUser);
+        })
+        .catch(() => {
+            localStorage.removeItem(STORAGE_KEYS.USER);
+            if (!cancelled) callback(null);
+        });
+
+    return () => {
+        cancelled = true;
+    };
+};
 
 // --- DATA MANAGERS ---
 type CommentsMap = Record<string, Comment[]>;

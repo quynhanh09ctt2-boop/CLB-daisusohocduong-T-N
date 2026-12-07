@@ -162,13 +162,13 @@ function AppContent() {
             />
           </div>
           <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1.5">Họ và tên (Tùy chọn)</label>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">Họ và tên</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full px-4 py-3 rounded-xl bg-sky-50/60 border border-sky-200 focus:ring-2 focus:ring-sky-500 focus:border-sky-500 focus:bg-white focus:outline-none text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-all"
-              placeholder="Nhập tên hiển thị..."
+              placeholder="Nhập họ và tên..."
             />
           </div>
 
@@ -205,7 +205,7 @@ function AppContent() {
         </button>
 
         <p className="text-center text-xs text-slate-500 mt-6">
-          Dành cho GV-PHHS và Học sinh Trường Tiểu học Trần Đại Nghĩa
+          Chỉ tài khoản Gmail được Quản trị viên tạo trên trang tính mới có thể đăng nhập thành viên.
         </p>
       </div>
     </div>
