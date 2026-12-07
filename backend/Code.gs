@@ -92,21 +92,27 @@ function doPost(e) {
       var usersSheet = ss.getSheetByName(CONFIG.SHEET_USERS);
       if(!usersSheet) return error("Lỗi: Chưa chạy setupSystem()");
 
-      var inputEmail = String(data.email || "").toLowerCase().trim();
+      var inputEmail = String(data.email || "").toLowerCase().replace(/[\s\u00A0]+/g, "");
       if (!inputEmail) return error("Vui lòng nhập email tài khoản.");
       var rows = usersSheet.getDataRange().getValues();
       var user = null;
 
       for (var i = 1; i < rows.length; i++) {
-        var sheetEmail = String(rows[i][0] || "").toLowerCase().trim();
+        var sheetEmail = String(rows[i][0] || "").toLowerCase().replace(/[\s\u00A0]+/g, "");
         if (sheetEmail && sheetEmail === inputEmail) {
-          var normalizedRole = String(rows[i][2] || "").trim().toUpperCase();
-          if (normalizedRole !== "ADMIN" && normalizedRole !== "TEACHER" && normalizedRole !== "MEMBER") {
-            return error("Tài khoản '" + inputEmail + "' chưa có quyền truy cập hợp lệ.");
+          var rawRole = String(rows[i][2] || "").trim().toUpperCase();
+          if (rawRole === "LOCKED" || rawRole === "DISABLED" || rawRole === "BLOCKED" || rawRole === "BANNED" || rawRole === "KHOA" || rawRole === "KHÓA" || rawRole === "INACTIVE" || rawRole === "NONE" || rawRole === "FALSE" || rawRole === "0") {
+            return error("Tài khoản '" + inputEmail + "' hiện đang bị khóa.");
+          }
+          var normalizedRole = "MEMBER";
+          if (rawRole === "ADMIN" || rawRole === "QUẢN TRỊ" || rawRole === "QUẢN TRỊ VIÊN" || rawRole === "QUAN TRI" || rawRole === "SUPER ADMIN") {
+            normalizedRole = "ADMIN";
+          } else if (rawRole === "TEACHER" || rawRole === "GV" || rawRole === "GIÁO VIÊN" || rawRole === "GIAO VIEN") {
+            normalizedRole = "TEACHER";
           }
           user = {
-            email: rows[i][0],
-            name: rows[i][1],
+            email: sheetEmail,
+            name: rows[i][1] || "",
             role: normalizedRole,
             avatar: rows[i][4] || "",
             className: rows[i][5] || "",

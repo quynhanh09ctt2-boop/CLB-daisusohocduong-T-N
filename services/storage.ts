@@ -212,14 +212,18 @@ const saveProfileForEmail = (email: string, profile: Partial<User>) => {
 };
 
 // --- AUTH ---
-const ALLOWED_MEMBER_ROLES = ['ADMIN', 'TEACHER', 'MEMBER'] as const;
-type AllowedMemberRole = (typeof ALLOWED_MEMBER_ROLES)[number];
+const BLOCKED_ROLES = new Set(['LOCKED', 'DISABLED', 'BLOCKED', 'BANNED', 'KHOA', 'KHÓA', 'INACTIVE', 'NONE', 'FALSE', '0']);
 
-const parseAllowedRole = (role: unknown): AllowedMemberRole | null => {
+const parseAllowedRole = (role: unknown): 'ADMIN' | 'TEACHER' | 'MEMBER' | null => {
     const normalized = String(role || '').trim().toUpperCase();
-    return (ALLOWED_MEMBER_ROLES as readonly string[]).includes(normalized)
-        ? (normalized as AllowedMemberRole)
-        : null;
+    if (BLOCKED_ROLES.has(normalized)) return null;
+    if (normalized === 'ADMIN' || normalized === 'QUẢN TRỊ' || normalized === 'QUẢN TRỊ VIÊN' || normalized === 'QUAN TRI' || normalized === 'SUPER ADMIN') {
+        return 'ADMIN';
+    }
+    if (normalized === 'TEACHER' || normalized === 'GV' || normalized === 'GIÁO VIÊN' || normalized === 'GIAO VIEN') {
+        return 'TEACHER';
+    }
+    return 'MEMBER';
 };
 
 const verifyAccountWithSheet = async (
@@ -227,7 +231,7 @@ const verifyAccountWithSheet = async (
     optionalName?: string,
     extraProfile?: { className?: string; birthDate?: string }
 ): Promise<User> => {
-    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedEmail = email.toLowerCase().replace(/[\s\u00A0]+/g, '');
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
         throw new Error('Vui lòng nhập địa chỉ Gmail hợp lệ.');
     }
@@ -239,25 +243,28 @@ const verifyAccountWithSheet = async (
 
     const verifiedRole = parseAllowedRole(result.user.role);
     if (!verifiedRole) {
-        throw new Error(`Tài khoản '${normalizedEmail}' chưa có quyền truy cập hợp lệ trên trang tính.`);
+        throw new Error(`Tài khoản '${normalizedEmail}' hiện đang bị khóa hoặc chưa được kích hoạt trên trang tính.`);
     }
 
     const savedProfile = getSavedProfileForEmail(normalizedEmail);
     const cleanedClass = extraProfile?.className?.trim();
     const cleanedBirthDate = extraProfile?.birthDate?.trim();
-    const sheetName = typeof result.user.name === 'string' ? result.user.name.trim() : '';
+    const sheetName = result.user.name != null ? String(result.user.name).trim() : '';
     const resolvedName = sheetName || savedProfile.name || optionalName?.trim() || normalizedEmail.split('@')[0];
-    const sheetAvatar = typeof result.user.avatar === 'string' ? result.user.avatar.trim() : '';
+    const sheetAvatar = result.user.avatar != null ? String(result.user.avatar).trim() : '';
     const resolvedAvatar = sheetAvatar || savedProfile.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(resolvedName)}&background=0284c7&color=fff`;
+    const sheetEmail = String(result.user.email).toLowerCase().replace(/[\s\u00A0]+/g, '');
+    const sheetClass = result.user.className != null ? String(result.user.className).trim() : '';
+    const sheetBirthDate = result.user.birthDate != null ? String(result.user.birthDate).trim() : '';
 
     const user: User = {
-        id: String(result.user.email).toLowerCase().trim().replace(/[^a-zA-Z0-9]/g, ''),
-        email: String(result.user.email).toLowerCase().trim(),
+        id: sheetEmail.replace(/[^a-zA-Z0-9]/g, ''),
+        email: sheetEmail,
         name: resolvedName,
         avatar: resolvedAvatar,
         role: verifiedRole,
-        className: cleanedClass || (typeof result.user.className === 'string' ? result.user.className.trim() : '') || savedProfile.className || '',
-        birthDate: cleanedBirthDate || (typeof result.user.birthDate === 'string' ? result.user.birthDate.trim() : '') || savedProfile.birthDate || '',
+        className: cleanedClass || sheetClass || savedProfile.className || '',
+        birthDate: cleanedBirthDate || sheetBirthDate || savedProfile.birthDate || '',
     };
 
     saveProfileForEmail(user.email, {
