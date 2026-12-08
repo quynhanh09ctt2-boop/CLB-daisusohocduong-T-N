@@ -87,7 +87,8 @@ const normalizePost = (p: any): Post => {
     if (Array.isArray(p.mediaItems)) {
         mediaItems = p.mediaItems.filter((i: any) => i && i.url);
     } else if (p.mediaUrl) {
-        mediaItems = [{ url: p.mediaUrl, type: p.type === 'VIDEO' ? 'VIDEO' : 'IMAGE' }];
+        const fallbackType = p.type === 'VIDEO' ? 'VIDEO' : (p.type === 'EMBED' ? 'EMBED' : (p.type === 'DOCUMENT' ? 'DOCUMENT' : 'IMAGE'));
+        mediaItems = [{ url: p.mediaUrl, type: fallbackType }];
     }
 
     const authorName = p.authorName || 'Người dùng ẩn danh';

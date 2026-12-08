@@ -35,69 +35,183 @@ const ClubIcon = ({ name, clubName, size = 'sm', className }: { name: string; cl
 };
 
 // -------------------- URL HELPERS --------------------
+const sanitizeHttpUrl = (rawUrl: string): string => {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+};
+
+const extractUrlFromInput = (rawInput: string): string => {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) return '';
+  const iframeSrcMatch = trimmed.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+  const candidate = iframeSrcMatch ? iframeSrcMatch[1] : trimmed;
+  return sanitizeHttpUrl(candidate);
+};
+
+const getHostLabel = (url: string): string => {
+  try {
+    const parsed = new URL(sanitizeHttpUrl(url));
+    return parsed.hostname.replace(/^www\./, '');
+  } catch {
+    return 'Liên kết web';
+  }
+};
+
 const getDriveId = (url: string) => {
-  if (!url) return null;
-  const match = url.match(/(?:\/d\/|id=)([-\w]{25,})/);
-  return match ? match[1] : null;
+  if (!url) return null;
+  const match = url.match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
+  return match ? match[1] : null;
+};
+
+const isDirectImageUrl = (url: string): boolean => {
+  if (!url) return false;
+  if (/\.(jpeg|jpg|gif|png|webp|bmp|svg)(\?.*|#.*)?$/i.test(url)) return true;
+  if (url.includes('googleusercontent.com') && !url.includes('docs.google.com')) return true;
+  if (url.includes('drive.google.com/thumbnail') || url.includes('drive.google.com/uc')) return true;
+  return false;
 };
 
 const getImageUrl = (url: string) => {
-  if (!url) return '';
-  if (url.includes('drive.google.com') || url.includes('googleusercontent.com')) {
-    const id = getDriveId(url);
-    if (id) return `https://drive.google.com/thumbnail?sz=w1000&id=${id}`;
-  }
-  return url;
+  if (!url) return '';
+  if (url.includes('drive.google.com')) {
+    const id = getDriveId(url);
+    if (id) return `https://drive.google.com/thumbnail?sz=w1000&id=${id}`;
+  }
+  return sanitizeHttpUrl(url) || url;
 };
 
 const getDrivePreviewUrl = (url: string) => {
-  if (!url) return '';
-  const id = getDriveId(url);
-  if (id) return `https://drive.google.com/file/d/${id}/preview`;
-  return url;
+  if (!url) return '';
+  const clean = sanitizeHttpUrl(url);
+  if (clean.includes('docs.google.com/document/')) {
+    const id = getDriveId(clean);
+    if (id) return `https://docs.google.com/document/d/${id}/preview`;
+  }
+  if (clean.includes('docs.google.com/spreadsheets/')) {
+    const id = getDriveId(clean);
+    if (id) return `https://docs.google.com/spreadsheets/d/${id}/preview`;
+  }
+  if (clean.includes('docs.google.com/presentation/')) {
+    const id = getDriveId(clean);
+    if (id) return `https://docs.google.com/presentation/d/${id}/embed`;
+  }
+  if (clean.includes('docs.google.com/forms/')) {
+    if (!clean.includes('embedded=true')) {
+      return `${clean}${clean.includes('?') ? '&' : '?'}embedded=true`;
+    }
+    return clean;
+  }
+  const id = getDriveId(clean);
+  if (id && clean.includes('drive.google.com') && !clean.includes('/folders/')) {
+    return `https://drive.google.com/file/d/${id}/preview`;
+  }
+  return clean;
+};
+
+const getYouTubeId = (url: string): string | null => {
+  if (!url || !url.includes('youtu')) return null;
+  const match = url.match(/^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=|shorts\/|live\/)([^#&?]*).*/);
+  return match && match[2]?.length === 11 ? match[2] : null;
 };
 
 const getVideoEmbedUrl = (url: string) => {
-  if (!url) return '';
-  if (url.includes('drive.google.com') || url.includes('googleusercontent.com')) {
-    const id = getDriveId(url);
-    if (id) return `https://drive.google.com/file/d/${id}/preview`;
-  }
-  if (url.includes('youtu')) {
-    const match = url.match(/^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=|shorts\/)([^#&?]*).*/);
-    const id = (match && match[2]?.length === 11) ? match[2] : null;
-    if (id) return `https://www.youtube.com/embed/${id}`;
-  }
-  return url;
+  if (!url) return '';
+  const clean = sanitizeHttpUrl(url);
+  if (clean.includes('drive.google.com') || clean.includes('googleusercontent.com')) {
+    const id = getDriveId(clean);
+    if (id) return `https://drive.google.com/file/d/${id}/preview`;
+  }
+  const ytId = getYouTubeId(clean);
+  if (ytId) return `https://www.youtube.com/embed/${ytId}`;
+  return clean;
+};
+
+const getEmbeddableUrl = (url: string): string => {
+  const clean = sanitizeHttpUrl(url);
+  if (!clean) return '';
+  const ytId = getYouTubeId(clean);
+  if (ytId) return `https://www.youtube.com/embed/${ytId}`;
+  if (clean.includes('canva.com/design/')) {
+    const base = clean.split('?')[0].replace(/\/(edit|watch)$/, '/view');
+    return `${base}?embed`;
+  }
+  if (clean.includes('docs.google.com/') || (clean.includes('drive.google.com/') && !clean.includes('/folders/'))) {
+    return getDrivePreviewUrl(clean);
+  }
+  return clean;
 };
 
 const getVideoViewUrl = (url: string) => {
-  if (!url) return '';
-  if (url.includes('drive.google.com') || url.includes('googleusercontent.com')) {
-    const id = getDriveId(url);
-    if (id) return `https://drive.google.com/file/d/${id}/view`;
-  }
-  return url;
+  if (!url) return '';
+  if (url.includes('drive.google.com') || url.includes('googleusercontent.com')) {
+    const id = getDriveId(url);
+    if (id) return `https://drive.google.com/file/d/${id}/view`;
+  }
+  return sanitizeHttpUrl(url) || url;
 };
 
 const getThumbnailForVideo = (url: string) => {
-  if (!url) return '';
-  if (url.includes('drive.google.com') || url.includes('googleusercontent.com')) {
-    const id = getDriveId(url);
-    return id ? `https://drive.google.com/thumbnail?sz=w1000&id=${id}` : '';
-  }
-  if (url.includes('youtu')) {
-    const match = url.match(/^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=|shorts\/)([^#&?]*).*/);
-    return match?.[2] ? `https://img.youtube.com/vi/${match[2]}/0.jpg` : '';
-  }
-  return '';
+  if (!url) return '';
+  if (url.includes('drive.google.com') || url.includes('googleusercontent.com')) {
+    const id = getDriveId(url);
+    return id ? `https://drive.google.com/thumbnail?sz=w1000&id=${id}` : '';
+  }
+  const ytId = getYouTubeId(url);
+  if (ytId) return `https://img.youtube.com/vi/${ytId}/0.jpg`;
+  return '';
 };
 
 type MediaType = 'IMAGE' | 'VIDEO' | 'EMBED' | 'DOCUMENT';
 
 type PendingItem =
-  | { type: 'FILE', file: File, preview: string, mediaType: MediaType }
-  | { type: 'LINK', url: string, mediaType: MediaType };
+  | { type: 'FILE', file: File, preview: string, mediaType: MediaType }
+  | { type: 'LINK', url: string, mediaType: MediaType };
+
+const parseLinkToPendingItem = (rawInput: string, forceType: 'AUTO' | 'EMBED'): PendingItem | null => {
+  const extracted = extractUrlFromInput(rawInput);
+  if (!extracted) return null;
+
+  let mediaType: MediaType = 'EMBED';
+  let finalUrl = extracted;
+
+  if (forceType === 'EMBED') {
+    const ytId = getYouTubeId(extracted);
+    if (ytId) {
+      mediaType = 'VIDEO';
+      finalUrl = `https://www.youtube.com/embed/${ytId}`;
+    } else {
+      mediaType = 'EMBED';
+      finalUrl = getEmbeddableUrl(extracted);
+    }
+  } else {
+    const ytId = getYouTubeId(extracted);
+    const isDriveFolder = extracted.includes('drive.google.com') && extracted.includes('/folders/');
+    const isDriveFile = extracted.includes('drive.google.com') && Boolean(getDriveId(extracted));
+    const isDocs = extracted.includes('docs.google.com');
+
+    if (ytId) {
+      mediaType = 'VIDEO';
+      finalUrl = `https://www.youtube.com/embed/${ytId}`;
+    } else if (isDirectImageUrl(extracted)) {
+      mediaType = 'IMAGE';
+    } else if (isDriveFolder) {
+      mediaType = 'EMBED';
+    } else if (isDocs || isDriveFile) {
+      mediaType = 'DOCUMENT';
+      finalUrl = getDrivePreviewUrl(extracted);
+    } else if (/\.(mp4|webm|ogg|mov)(\?.*|#.*)?$/i.test(extracted)) {
+      mediaType = 'VIDEO';
+    } else {
+      mediaType = 'EMBED';
+      finalUrl = getEmbeddableUrl(extracted);
+    }
+  }
+
+  return { type: 'LINK', url: finalUrl, mediaType };
+};
 
 // -------------------- COMPONENT --------------------
 const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) => {
@@ -513,93 +627,82 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
     e.target.value = '';
   };
 
-  const handleAddLink = (forceType: 'AUTO' | 'EMBED') => {
-    if (!linkInput.trim()) return;
-    const url = linkInput.trim();
-    let mediaType: MediaType = 'IMAGE';
+  const handleAddLink = (forceType: 'AUTO' | 'EMBED') => {
+    const parsedItem = parseLinkToPendingItem(linkInput, forceType);
+    if (!parsedItem) return;
+    setPendingItems(prev => [...prev, parsedItem]);
+    setLinkInput('');
+  };
 
-    if (forceType === 'EMBED') {
-      mediaType = 'EMBED';
-    } else {
-      const isVideo = url.includes('youtube') || url.includes('youtu.be') || (url.includes('drive.google.com') && url.includes('/view'));
-      const isDriveDoc = url.includes('docs.google.com') || (url.includes('drive.google.com') && !url.includes('/view'));
-      const isImage = url.match(/\.(jpeg|jpg|gif|png|webp|bmp)$/i);
+  const removePendingItem = (index: number) => {
+    const item = pendingItems[index];
+    if (item.type === 'FILE' && item.preview) URL.revokeObjectURL(item.preview);
+    setPendingItems(prev => prev.filter((_, i) => i !== index));
+  };
 
-      if (isVideo) mediaType = 'VIDEO';
-      else if (isDriveDoc) mediaType = 'DOCUMENT';
-      else if (isImage) mediaType = 'IMAGE';
-      else mediaType = 'EMBED';
-    }
+  const removeExistingItem = (index: number) => {
+    setExistingItems(prev => prev.filter((_, i) => i !== index));
+  };
 
-    setPendingItems(prev => [...prev, { type: 'LINK', url, mediaType }]);
-    setLinkInput('');
-  };
+  useEffect(() => {
+    return () => {
+      pendingItems.forEach(p => {
+        if (p.type === 'FILE' && p.preview) URL.revokeObjectURL(p.preview);
+      });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const removePendingItem = (index: number) => {
-    const item = pendingItems[index];
-    if (item.type === 'FILE' && item.preview) URL.revokeObjectURL(item.preview);
-    setPendingItems(prev => prev.filter((_, i) => i !== index));
-  };
+  // -------------------- EDIT / CREATE POST --------------------
+  const initEditPost = (post: Post) => {
+    setEditingPostId(post.id);
+    setNewPostTitle(post.title);
+    setNewPostContent(post.content);
+    setTargetClubId(post.clubId);
+    setTargetSubCategoryId(post.subCategoryId || '');
 
-  const removeExistingItem = (index: number) => {
-    setExistingItems(prev => prev.filter((_, i) => i !== index));
-  };
+    const oldItems = post.mediaItems || (post.mediaUrl ? [{
+      url: post.mediaUrl,
+      type: post.type === 'VIDEO' ? 'VIDEO' : (post.type === 'EMBED' ? 'EMBED' : (post.type === 'DOCUMENT' ? 'DOCUMENT' : 'IMAGE'))
+    }] : []);
 
-  useEffect(() => {
-    return () => {
-      pendingItems.forEach(p => {
-        if (p.type === 'FILE' && p.preview) URL.revokeObjectURL(p.preview);
-      });
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    setExistingItems(oldItems as MediaItem[]);
+    setPendingItems([]);
+    setShowUploadModal(true);
+  };
 
-  // -------------------- EDIT / CREATE POST --------------------
-  const initEditPost = (post: Post) => {
-    setEditingPostId(post.id);
-    setNewPostTitle(post.title);
-    setNewPostContent(post.content);
-    setTargetClubId(post.clubId);
-    setTargetSubCategoryId(post.subCategoryId || '');
+  const resetUploadForm = () => {
+    setShowUploadModal(false);
+    setEditingPostId(null);
+    setNewPostTitle('');
+    setNewPostContent('');
+    setPendingItems([]);
+    setExistingItems([]);
+    setLinkInput('');
+    setTargetSubCategoryId('');
+  };
 
-    const oldItems = post.mediaItems || (post.mediaUrl ? [{
-      url: post.mediaUrl,
-      type: post.type === 'VIDEO' ? 'VIDEO' : (post.type === 'EMBED' ? 'EMBED' : (post.type === 'DOCUMENT' ? 'DOCUMENT' : 'IMAGE'))
-    }] : []);
+  const handleSavePost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsUploading(true);
 
-    setExistingItems(oldItems as MediaItem[]);
-    setPendingItems([]);
-    setShowUploadModal(true);
-  };
+    try {
+      const autoLinkItem = linkInput.trim() ? parseLinkToPendingItem(linkInput, 'AUTO') : null;
+      const effectivePending = autoLinkItem ? [...pendingItems, autoLinkItem] : pendingItems;
+      const processedNewItems: MediaItem[] = [];
 
-  const resetUploadForm = () => {
-    setShowUploadModal(false);
-    setEditingPostId(null);
-    setNewPostTitle('');
-    setNewPostContent('');
-    setPendingItems([]);
-    setExistingItems([]);
-    setLinkInput('');
-    setTargetSubCategoryId('');
-  };
-
-  const handleSavePost = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsUploading(true);
-
-    try {
-      const processedNewItems: MediaItem[] = [];
-
-      for (const item of pendingItems) {
-        if (item.type === 'FILE') {
-          const url = await uploadFileToStorage(item.file);
-          processedNewItems.push({ url, type: item.mediaType });
-        } else {
-          let url = item.url;
-          if (item.mediaType === 'VIDEO' && url.includes('youtu')) url = getVideoEmbedUrl(item.url);
-          processedNewItems.push({ url, type: item.mediaType as any });
-        }
-      }
+      for (const item of effectivePending) {
+        if (item.type === 'FILE') {
+          const url = await uploadFileToStorage(item.file);
+          processedNewItems.push({ url, type: item.mediaType });
+        } else {
+          let url = sanitizeHttpUrl(item.url);
+          if (item.mediaType === 'VIDEO' && url.includes('youtu')) url = getVideoEmbedUrl(url);
+          if (item.mediaType === 'EMBED') url = getEmbeddableUrl(url);
+          if (item.mediaType === 'DOCUMENT') url = getDrivePreviewUrl(url);
+          if (url) processedNewItems.push({ url, type: item.mediaType as any });
+        }
+      }
 
       const finalMediaItems = [...existingItems, ...processedNewItems];
 
@@ -737,160 +840,241 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
     if (confirm("Xóa?")) await deleteSubCategory(id);
   };
 
-  // -------------------- PREVIEW RENDER (GIỮ PREVIEW ĐẸP + CHẶN MẤT CLICK) --------------------
-  const renderContentPreview = useCallback((post: Post, isFullView: boolean) => {
-    let items: MediaItem[] = Array.isArray(post.mediaItems) ? post.mediaItems : [];
-    if (items.length === 0 && post.mediaUrl) {
-      items = [{
-        url: post.mediaUrl,
-        type: post.type === 'VIDEO' ? 'VIDEO' : (post.type === 'EMBED' ? 'EMBED' : (post.type === 'DOCUMENT' ? 'DOCUMENT' : 'IMAGE')) as any
-      }];
-    }
-    if (items.length === 0) return null;
+  // -------------------- PREVIEW RENDER (GIỮ PREVIEW ĐẸP + CHẶN MẤT CLICK) --------------------
+  const renderContentPreview = useCallback((post: Post, isFullView: boolean) => {
+    let items: MediaItem[] = Array.isArray(post.mediaItems) ? post.mediaItems.filter(i => i && i.url) : [];
+    if (items.length === 0 && post.mediaUrl) {
+      items = [{
+        url: post.mediaUrl,
+        type: post.type === 'VIDEO' ? 'VIDEO' : (post.type === 'EMBED' ? 'EMBED' : (post.type === 'DOCUMENT' ? 'DOCUMENT' : 'IMAGE')) as any
+      }];
+    }
+    if (items.length === 0) return null;
 
-    // FULL VIEW (Modal)
-    if (isFullView) {
-      if (items[0].type === 'EMBED' as any) {
-        return (
-          <iframe
-            src={items[0].url}
-            className="w-full h-[80vh] border-none bg-white"
-            allowFullScreen
-            allow="autoplay; camera; microphone; fullscreen"
-          />
-        );
-      }
+    // FULL VIEW (Modal)
+    if (isFullView) {
+      return (
+        <div className="flex flex-col gap-5 w-full h-full overflow-y-auto p-4 bg-white dark:bg-slate-900">
+          {items.map((item, idx) => {
+            const safeUrl = sanitizeHttpUrl(item.url);
+            const hostLabel = getHostLabel(safeUrl);
 
-      if (items[0].type === 'DOCUMENT' as any || post.type === 'DOCUMENT') {
-        return (
-          <iframe
-            src={getDrivePreviewUrl(items[0].url)}
-            className="w-full h-[85vh] border-none bg-white rounded-lg"
-          />
-        );
-      }
+            if (item.type === ('EMBED' as any)) {
+              const embedSrc = getEmbeddableUrl(safeUrl);
+              return (
+                <div key={idx} className="w-full flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-sky-50 dark:bg-slate-800 border border-sky-200 dark:border-white/10">
+                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700 dark:text-slate-200">
+                      <Globe size={15} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                      <span className="font-semibold truncate">{hostLabel}</span>
+                    </div>
+                    {safeUrl && (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-colors shrink-0"
+                      >
+                        <ExternalLink size={13} /> Mở liên kết gốc
+                      </a>
+                    )}
+                  </div>
+                  <div className="w-full h-[68vh] min-h-[380px] rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-slate-950">
+                    <iframe
+                      src={embedSrc}
+                      className="w-full h-full border-none bg-white"
+                      allowFullScreen
+                      allow="autoplay; camera; microphone; fullscreen"
+                      title={`embed-${idx}`}
+                    />
+                  </div>
+                </div>
+              );
+            }
 
-      return (
-        <div className="flex flex-col gap-6 w-full h-full overflow-y-auto p-4 bg-white dark:bg-black/90">
-          {items.map((item, idx) => (
-            <div key={idx} className="w-full flex flex-col items-center">
-              {item.type === 'VIDEO' ? (
-                <div className="w-full max-w-4xl">
-                  <div className="aspect-video w-full bg-black rounded-lg overflow-hidden shadow-lg">
-                    <iframe
-                      src={getVideoEmbedUrl(item.url)}
-                      className="w-full h-full"
-                      allow="autoplay; encrypted-media; fullscreen"
-                      allowFullScreen
-                      frameBorder={0}
-                    />
-                  </div>
+            if (item.type === ('DOCUMENT' as any) || (post.type === 'DOCUMENT' && item.type !== 'IMAGE' && item.type !== 'VIDEO')) {
+              const previewSrc = getDrivePreviewUrl(safeUrl);
+              return (
+                <div key={idx} className="w-full flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-50 dark:bg-slate-800 border border-indigo-200 dark:border-white/10">
+                    <div className="flex items-center gap-2 min-w-0 text-xs text-slate-700 dark:text-slate-200">
+                      <FileText size={15} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span className="font-semibold truncate">{hostLabel}</span>
+                    </div>
+                    {safeUrl && (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors shrink-0"
+                      >
+                        <ExternalLink size={13} /> Mở tài liệu
+                      </a>
+                    )}
+                  </div>
+                  <iframe
+                    src={previewSrc}
+                    className="w-full h-[74vh] min-h-[400px] border border-slate-200 dark:border-white/10 bg-white rounded-xl"
+                    title={`doc-${idx}`}
+                  />
+                </div>
+              );
+            }
 
-                  {(item.url.includes('drive.google.com') || item.url.includes('googleusercontent.com')) && (
-                    <div className="text-center mt-2">
-                      <a
-                        href={getVideoViewUrl(item.url)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 text-sm text-indigo-500 hover:text-indigo-400 transition-colors"
-                      >
-                        <ExternalLink size={14} /> Nếu video lỗi (403), bấm vào đây
-                      </a>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <img
-                  src={getImageUrl(item.url)}
-                  className="max-w-full max-h-[80vh] object-contain rounded-lg shadow-lg"
-                  alt=""
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      );
-    }
+            if (item.type === 'VIDEO') {
+              return (
+                <div key={idx} className="w-full flex flex-col items-center">
+                  <div className="w-full max-w-4xl">
+                    <div className="aspect-video w-full bg-black rounded-lg overflow-hidden shadow-lg">
+                      <iframe
+                        src={getVideoEmbedUrl(safeUrl)}
+                        className="w-full h-full"
+                        allow="autoplay; encrypted-media; fullscreen"
+                        allowFullScreen
+                        frameBorder={0}
+                        title={`video-${idx}`}
+                      />
+                    </div>
+                    {safeUrl && (
+                      <div className="text-center mt-2">
+                        <a
+                          href={getVideoViewUrl(safeUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline"
+                        >
+                          <ExternalLink size={13} /> Mở video trong tab mới
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            }
 
-    // DASHBOARD PREVIEW (KHÔNG CHẶN CLICK + đẹp)
-    const renderMedia = (item: MediaItem) => {
-      const thumbUrl = item.type === 'VIDEO' ? getThumbnailForVideo(item.url) : getImageUrl(item.url);
+            return (
+              <div key={idx} className="w-full flex flex-col items-center gap-2">
+                <img
+                  src={getImageUrl(safeUrl)}
+                  referrerPolicy="no-referrer"
+                  className="max-w-full max-h-[80vh] object-contain rounded-lg shadow-lg"
+                  alt=""
+                />
+                {safeUrl && !safeUrl.startsWith('data:') && (
+                  <a
+                    href={safeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-sky-600 hover:underline"
+                  >
+                    <ExternalLink size={12} /> Mở ảnh gốc
+                  </a>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
 
-      return (
-        <div className="relative w-full h-full pointer-events-none">
-          {thumbUrl ? (
-            <img src={thumbUrl} className="w-full h-full object-cover" alt="" />
-          ) : (
-            <div className="w-full h-full bg-slate-800 flex items-center justify-center text-white/50">
-              <Video size={32} />
-            </div>
-          )}
-          {item.type === 'VIDEO' && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-              <PlayCircle size={32} className="text-white/80" />
-            </div>
-          )}
-        </div>
-      );
-    };
+    // DASHBOARD PREVIEW (KHÔNG CHẶN CLICK + đẹp)
+    const renderMedia = (item: MediaItem) => {
+      const thumbUrl = item.type === 'VIDEO' ? getThumbnailForVideo(item.url) : getImageUrl(item.url);
 
-    const renderInner = () => {
-      if (items[0].type === 'EMBED' as any) {
-        return (
-          <div className="w-full h-full bg-gray-100 dark:bg-slate-900">
-            <iframe
-              src={items[0].url}
-              className="w-full h-full border-none opacity-80 pointer-events-none"
-              scrolling="no"
-              title="embed-preview"
-            />
-          </div>
-        );
-      }
+      return (
+        <div className="relative w-full h-full pointer-events-none">
+          {thumbUrl ? (
+            <img src={thumbUrl} referrerPolicy="no-referrer" className="w-full h-full object-cover" alt="" />
+          ) : (
+            <div className="w-full h-full bg-slate-800 flex items-center justify-center text-white/50">
+              <Video size={32} />
+            </div>
+          )}
+          {item.type === 'VIDEO' && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+              <PlayCircle size={32} className="text-white/80" />
+            </div>
+          )}
+        </div>
+      );
+    };
 
-      if (items[0].type === 'DOCUMENT' as any || post.type === 'DOCUMENT') {
-        return (
-          <div className="w-full h-full bg-gray-100 dark:bg-slate-800 flex flex-col items-center justify-center relative pointer-events-none">
-            <img
-              src={getImageUrl(items[0].url)}
-              className="absolute inset-0 w-full h-full object-cover opacity-50 blur-[2px] scale-110"
-              alt=""
-            />
-            <div className="z-10 bg-white dark:bg-black/50 p-4 rounded-2xl flex flex-col items-center shadow-lg border border-gray-200 dark:border-white/10 backdrop-blur-md">
-              <FileText className="text-indigo-500 dark:text-indigo-400 mb-2" size={40} />
-              <span className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">Tài liệu</span>
-            </div>
-          </div>
-        );
-      }
+    const renderInner = () => {
+      if (items[0].type === ('EMBED' as any)) {
+        const hostLabel = getHostLabel(items[0].url);
+        const embedSrc = getEmbeddableUrl(items[0].url);
+        return (
+          <div className="w-full h-full bg-gradient-to-br from-amber-50 via-sky-50 to-indigo-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 relative overflow-hidden">
+            <iframe
+              src={embedSrc}
+              className="w-full h-full border-none opacity-85 pointer-events-none bg-white/80"
+              scrolling="no"
+              title="embed-preview"
+            />
+            <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-slate-900/80 via-slate-900/40 to-transparent flex items-center justify-between gap-2 pointer-events-none">
+              <div className="flex items-center gap-2 min-w-0 text-white">
+                <span className="p-1.5 rounded-lg bg-white/20 backdrop-blur-sm shrink-0">
+                  <Globe size={14} />
+                </span>
+                <span className="text-xs font-semibold truncate">{hostLabel}</span>
+              </div>
+              <span className="text-[11px] font-bold text-white/95 bg-sky-600/90 px-2 py-0.5 rounded-md shrink-0">
+                Mở liên kết
+              </span>
+            </div>
+          </div>
+        );
+      }
 
-      const displayCount = items.length;
-      if (displayCount === 1) return renderMedia(items[0]);
+      if (items[0].type === ('DOCUMENT' as any) || post.type === 'DOCUMENT') {
+        const driveThumb = getDriveId(items[0].url) ? getImageUrl(items[0].url) : (isDirectImageUrl(items[0].url) ? items[0].url : '');
+        const hostLabel = getHostLabel(items[0].url);
+        return (
+          <div className="w-full h-full bg-gradient-to-br from-sky-50 via-indigo-50 to-cyan-50 dark:from-slate-800 dark:to-slate-900 flex flex-col items-center justify-center relative pointer-events-none">
+            {driveThumb && (
+              <img
+                src={driveThumb}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover opacity-50 blur-[2px] scale-110"
+                alt=""
+              />
+            )}
+            <div className="z-10 bg-white/95 dark:bg-black/60 px-5 py-4 rounded-2xl flex flex-col items-center shadow-lg border border-sky-200/80 dark:border-white/10 backdrop-blur-md max-w-[85%]">
+              <FileText className="text-indigo-500 dark:text-indigo-400 mb-2" size={38} />
+              <span className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">Tài liệu</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-300 truncate max-w-full mt-0.5">{hostLabel}</span>
+            </div>
+          </div>
+        );
+      }
 
-      if (displayCount === 2) {
-        return (
-          <div className="flex h-full w-full">
-            <div className="w-1/2 h-full border-r border-white dark:border-slate-900">{renderMedia(items[0])}</div>
-            <div className="w-1/2 h-full">{renderMedia(items[1])}</div>
-          </div>
-        );
-      }
+      const displayCount = items.length;
+      if (displayCount === 1) return renderMedia(items[0]);
 
-      return (
-        <div className="flex h-full w-full">
-          <div className="w-2/3 h-full border-r border-white dark:border-slate-900">{renderMedia(items[0])}</div>
-          <div className="w-1/3 flex flex-col h-full">
-            <div className="w-full h-1/2 border-b border-white dark:border-slate-900">{renderMedia(items[1])}</div>
-            <div className="w-full h-1/2 relative">
-              {renderMedia(items[2])}
-              <div className="absolute inset-0 flex items-center justify-center bg-black/40 font-bold text-xl text-white">
-                +{displayCount - 3}
-              </div>
-            </div>
-          </div>
-        </div>
-      );
-    };
+      if (displayCount === 2) {
+        return (
+          <div className="flex h-full w-full">
+            <div className="w-1/2 h-full border-r border-white dark:border-slate-900">{renderMedia(items[0])}</div>
+            <div className="w-1/2 h-full">{renderMedia(items[1])}</div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="flex h-full w-full">
+          <div className="w-2/3 h-full border-r border-white dark:border-slate-900">{renderMedia(items[0])}</div>
+          <div className="w-1/3 flex flex-col h-full">
+            <div className="w-full h-1/2 border-b border-white dark:border-slate-900">{renderMedia(items[1])}</div>
+            <div className="w-full h-1/2 relative">
+              {renderMedia(items[2])}
+              <div className="absolute inset-0 flex items-center justify-center bg-black/40 font-bold text-xl text-white">
+                +{displayCount - 3}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    };
 
     return (
       <div
@@ -1665,26 +1849,36 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onUserUpdate }) =
                       </div>
                     ))}
 
-                    {pendingItems.map((item, idx) => (
-                      <div key={`new-${idx}`} className="relative aspect-square rounded-lg overflow-hidden border border-emerald-500/50 group bg-gray-50 dark:bg-black/50">
-                        {item.type === 'FILE' && item.preview ? (
-                          <img src={item.preview} className="w-full h-full object-cover" alt="" />
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center text-xs text-center p-1 text-gray-500 dark:text-white/70">
-                            {item.type === 'LINK'
-                              ? (item.mediaType === 'VIDEO' ? <Video size={20} /> : item.mediaType === 'EMBED' ? <Globe size={20} /> : <ImageIcon size={20} />)
-                              : item.mediaType === 'DOCUMENT' ? <FileText size={24} className="text-blue-500" /> : <Video size={20} />
-                            }
-                            {item.type === 'LINK' && <span className="text-[9px] mt-1 truncate w-full px-1">{item.mediaType}</span>}
-                            {item.type === 'FILE' && <span className="text-[9px] mt-1 truncate w-full px-1">{item.file.name}</span>}
-                          </div>
-                        )}
+                  {pendingItems.map((item, idx) => {
+                      const linkImageThumb = item.type === 'LINK' && item.mediaType === 'IMAGE'
+                        ? getImageUrl(item.url)
+                        : (item.type === 'LINK' && item.mediaType === 'VIDEO' ? getThumbnailForVideo(item.url) : '');
 
-                        <button type="button" onClick={() => removePendingItem(idx)} className="absolute top-1 right-1 p-1 bg-rose-500 rounded-full text-white z-10">
-                          <X size={12} />
-                        </button>
-                      </div>
-                    ))}
+                      return (
+                        <div key={`new-${idx}`} className="relative aspect-square rounded-lg overflow-hidden border border-emerald-500/50 group bg-gray-50 dark:bg-black/50">
+                          {item.type === 'FILE' && item.preview ? (
+                            <img src={item.preview} className="w-full h-full object-cover" alt="" />
+                          ) : linkImageThumb ? (
+                            <img src={linkImageThumb} referrerPolicy="no-referrer" className="w-full h-full object-cover" alt="" />
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-xs text-center p-1.5 text-gray-600 dark:text-white/80">
+                              {item.type === 'LINK'
+                                ? (item.mediaType === 'VIDEO' ? <Video size={20} className="text-rose-500" /> : item.mediaType === 'DOCUMENT' ? <FileText size={20} className="text-indigo-500" /> : item.mediaType === 'EMBED' ? <Globe size={20} className="text-amber-500" /> : <ImageIcon size={20} className="text-emerald-500" />)
+                                : item.mediaType === 'DOCUMENT' ? <FileText size={24} className="text-blue-500" /> : <Video size={20} />
+                              }
+                              {item.type === 'LINK' && (
+                                <span className="text-[9px] font-medium mt-1 truncate w-full px-1">{getHostLabel(item.url)}</span>
+                              )}
+                              {item.type === 'FILE' && <span className="text-[9px] mt-1 truncate w-full px-1">{item.file.name}</span>}
+                            </div>
+                          )}
+
+                          <button type="button" onClick={() => removePendingItem(idx)} className="absolute top-1 right-1 p-1 bg-rose-500 rounded-full text-white z-10">
+                            <X size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
